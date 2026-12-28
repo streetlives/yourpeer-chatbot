@@ -173,16 +173,16 @@ TOPICS = {
             "is this safe", "is this private", "is this confidential",
         ],
         "answer": (
-            "Your conversations are private and anonymous. I don't store "
-            "personal information or link conversations to any identity. "
-            "I'm not connected to any government agency or service provider. "
-            "If you share personal info by accident (phone number, name, "
-            "SSN, email, address, date of birth, credit card, URL, or "
-            "gender-identity terms), it's automatically detected and "
-            "redacted before anything is saved. You can say 'start over' "
-            "at any time to clear your session."
+            "You don't need to give your name, but this chat isn't "
+            "completely private. Streetlives staff can review chats to "
+            "improve the service, and an AI provider processes messages "
+            "so I can understand them. I try to remove personal details "
+            "first (phone number, name, SSN, email, address, date of "
+            "birth, credit card, URL, or gender-identity terms), but I "
+            "can miss some, so please share only what you need to. I'm "
+            "not connected to any government agency."
         ),
-        "summary": "Anonymous, no PII stored, automatic redaction of 9 PII types",
+        "summary": "Staff can review chats; best-effort redaction of 9 PII types",
         "source": "pii_redactor.py → _PLACEHOLDERS",
     },
 
@@ -192,10 +192,13 @@ TOPICS = {
             "ice", "migra", "papeles",
         ],
         "answer": (
-            "I don't collect any identifying information — no name, no "
-            "address, no immigration status. I'm not connected to any "
-            "government agency, including ICE. Your conversation is "
-            "anonymous and is not shared with anyone."
+            "I don't ask for your immigration status. I'm not connected "
+            "to any government agency, including ICE, and I don't send "
+            "them your conversation. You don't need to give your name. "
+            "Streetlives staff can review chats to improve this "
+            "service, and I can miss personal details when I try to "
+            "remove them, so please leave out anything you wouldn't "
+            "want seen."
         ),
         "summary": "Not connected to ICE or any government agency",
         "source": "chatbot/handlers/meta.py → _static_bot_answer (ICE section)",
@@ -206,10 +209,12 @@ TOPICS = {
             "police", "cop", "law enforcement", "report", "arrest",
         ],
         "answer": (
-            "I don't share any information with law enforcement. I don't "
-            "know who you are, and your conversation here is anonymous. "
-            "The only exception is if you're in immediate danger — I'll "
-            "share crisis hotline numbers, but that's your choice to call."
+            "I'm not connected to law enforcement and I don't send them "
+            "your conversation. You don't need to give your name. "
+            "Streetlives staff can review chats to improve this "
+            "service, so please leave out anything you wouldn't want "
+            "seen. If you're in immediate danger, I'll share crisis "
+            "hotline numbers, but it's your choice to call."
         ),
         "summary": "No information shared with law enforcement",
         "source": "chatbot/handlers/meta.py → _static_bot_answer (police section)",
@@ -241,12 +246,15 @@ TOPICS = {
             "who gets my", "who sees my",
         ],
         "answer": (
-            "No one else can see your conversation. I don't record audio "
-            "or share your messages with other people or organizations. "
-            "If you're on a shared device, you can say 'start over' to "
-            "clear the chat history."
+            "This chat isn't completely private. Streetlives staff can "
+            "review chats to fix problems and improve this service. An "
+            "AI provider also processes messages so I can understand "
+            "them. I try to remove details like phone numbers first, "
+            "but I can miss some, so please share only what you need "
+            "to. I don't record audio. On a shared device, say 'start "
+            "over' to clear the chat from the screen."
         ),
-        "summary": "No recording, no sharing, session clearable",
+        "summary": "Staff can review chats; AI provider processes messages; no audio recording",
         "source": "chatbot/handlers/meta.py → _static_bot_answer (visibility section)",
     },
 
@@ -255,11 +263,13 @@ TOPICS = {
             "delete", "clear", "erase", "remove my", "forget",
         ],
         "answer": (
-            "Say 'start over' and your session will be cleared immediately. "
-            "On this device, your chat history is stored temporarily in your "
-            "browser and auto-expires after 30 minutes of inactivity."
+            "Say 'start over' to clear this chat and begin again. The "
+            "copy in this browser also expires after 30 minutes of "
+            "inactivity. Streetlives may still keep a copy for staff to "
+            "review, with personal details removed where I can detect "
+            "them."
         ),
-        "summary": "'Start over' clears session, auto-expires after 30 min",
+        "summary": "'Start over' clears the chat; a redacted copy may be kept for review",
         "source": "chatbot/handlers/meta.py → _static_bot_answer (delete section)",
     },
 
@@ -268,12 +278,12 @@ TOPICS = {
             "know my name", "know who i am", "anonymous", "identify",
         ],
         "answer": (
-            "I don't know who you are. I don't ask for or store your name, "
-            "phone number, or any personal details. If you share personal "
-            "info by accident, it's automatically removed before anything "
-            "is saved."
+            "I don't know who you are unless you tell me, and you don't "
+            "need to give your name. If you share personal details, I "
+            "try to remove them before the chat is saved, but I can "
+            "miss some."
         ),
-        "summary": "No identity tracking, PII auto-redacted",
+        "summary": "No name needed; redaction is best effort",
         "source": "pii_redactor.py",
     },
 
@@ -529,9 +539,12 @@ def build_capability_context() -> str:
         "  • No information shared with law enforcement",
         "  • Shelters, case workers, and providers cannot see the conversation",
         "  • Using this chat will NOT affect benefits or case status",
-        f"  • PII auto-redacted: {pii_line}",
-        "  • 'Start over' clears the session immediately",
-        "  • Chat history auto-expires after 30 minutes",
+        "  • Streetlives staff CAN review chats to improve the service",
+        "  • An AI provider processes messages so you can understand them",
+        f"  • Personal details are redacted where detected, but some can be missed: {pii_line}",
+        "  • Never say chats are fully private, anonymous, or seen by no one",
+        "  • 'Start over' clears the chat, but a redacted copy may be kept for staff review",
+        "  • The copy in the user's browser auto-expires after 30 minutes",
         "  • On shared/public devices, other users could see chat until it expires",
         "- You can connect users with a human peer navigator for support",
         "- You are an AI assistant, not a human",

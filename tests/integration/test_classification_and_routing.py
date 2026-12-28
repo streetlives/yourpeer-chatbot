@@ -1099,10 +1099,11 @@ def test_static_bot_answer_privacy_benefits():
 
 
 def test_static_bot_answer_privacy_who_can_see():
-    """Visibility questions reassure no one else can see."""
+    """Visibility questions say that staff can review chats."""
     from app.services.responses import _static_bot_answer
     response = _static_bot_answer("Can anyone see what I said?")
-    assert "no one" in response.lower() or "nobody" in response.lower()
+    assert "staff can review" in response.lower()
+    assert "no one" not in response.lower()
 
 
 def test_static_bot_answer_privacy_delete():

@@ -22,6 +22,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from app.privacy.pii_redactor import redact_pii
 from app.services import persistence
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,17 @@ def _clean_slots(slots: Optional[dict]) -> dict:
         k: v for k, v in slots.items()
         if v is not None and not k.startswith("_") and k != "transcript"
     }
+
+
+def _redact_text(value):
+    """Redact PII from free text. Non-strings pass through unchanged."""
+    if isinstance(value, str):
+        return redact_pii(value)[0]
+    if isinstance(value, dict):
+        return {k: _redact_text(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_text(v) for v in value]
+    return value
 
 
 def _extract_qr_labels(quick_replies: Optional[list]) -> list:
@@ -127,7 +139,9 @@ def log_query_execution(
     proximity_timeout=False, **kwargs,
 ):
     clean_params = dict(params or {})
-    clean_params.pop("max_results", None)
+    # Exact coordinates can locate a person; the log keeps only named areas.
+    for key in ("max_results", "lat", "lon", "radius_meters"):
+        clean_params.pop(key, None)
     event = {
         "type": "query_execution",
         "timestamp": _now_iso(),
@@ -184,10 +198,10 @@ def log_feedback(session_id="", rating="", comment=None, context=None, **kwargs)
         "timestamp": _now_iso(),
         "session_id": session_id,
         "rating": rating,
-        "comment": comment,
+        "comment": _redact_text(comment),
     }
     if context:
-        event["context"] = context
+        event["context"] = _redact_text(context)
     with _lock:
         _events.append(event)
         _register_conversation(session_id, event)
@@ -213,7 +227,7 @@ def log_location_feedback(
                 "queer_friendly": queer_friendly,
             }.items() if v is not None
         },
-        "comment": comment,
+        "comment": _redact_text(comment),
     }
     with _lock:
         _events.append(event)

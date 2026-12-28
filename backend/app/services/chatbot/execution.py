@@ -195,8 +195,8 @@ def _nearest_borough_by_centroid(lat: float, lon: float) -> Optional[str]:
         # is corrupt or shapely blows up, fall through to the centroid
         # path rather than taking down the whole population fallback.
         logger.warning(
-            "borough_from_coords failed (lat=%s lon=%s): %s — "
-            "falling back to centroid-based resolution", lat, lon, e,
+            "borough_from_coords failed (%s) — "
+            "falling back to centroid-based resolution", type(e).__name__,
         )
 
     # Tier 2: centroid fallback (also handles out-of-NYC GPS)

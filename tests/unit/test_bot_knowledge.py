@@ -214,7 +214,8 @@ class TestUntestedTopics:
     def test_privacy_visibility_topic(self):
         answer = answer_question("Who can see my conversation?")
         assert answer is not None
-        assert "no one" in answer.lower() or "no one else" in answer.lower()
+        assert "staff can review" in answer.lower()
+        assert "no one" not in answer.lower()
 
 
 # =====================================================================

@@ -186,6 +186,14 @@ The `_` prefix convention is enforced by audit log serialization — fields star
 
 **Note:** Gender identity *terms* in the raw user message (e.g., "I'm a trans man") ARE redacted from transcripts by the PII redactor (replaced with `[GENDER]`). The `_gender` slot stores the extracted value (`"male"`) separately — it's the extracted value that uses the `_` prefix convention, not the raw text.
 
+## Other Saved Text
+
+- **Feedback:** comments and context are redacted in `audit_log.py` before they are stored.
+- **Query log:** exact coordinates and search radius are dropped. The named area is kept.
+- **Server logs:** classifier logs record the outcome, not the message text.
+
+Redaction is best effort. Bot answers and page copy must not say that chats are fully private or that no one can see them.
+
 ## Future Improvements
 
 **Context-aware DOB detection.** Add optional keyword proximity check ("born", "birthday", "DOB", "date of birth") within N words of the date pattern. This would reduce false positives on non-birthday dates while still catching most real disclosures. Start with both modes (strict keyword-required + current catch-all) and compare false positive rates before switching.
