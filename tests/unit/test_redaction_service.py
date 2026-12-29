@@ -1,12 +1,16 @@
 """The redactor container may be off, watched, or in charge. Chats must work in every case."""
 
+import json
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
 
 from app.privacy import redaction_service as rs
 from app.services import audit_log
+from app.services.chatbot import generate_reply
 from app.services.chatbot.pipeline import _redact_with_safety_warning
 
 TEXT = "maria here, call 212-555-0147"
@@ -29,9 +33,15 @@ def container(monkeypatch):
 
     monkeypatch.setattr(rs, "_client", httpx.Client(transport=httpx.MockTransport(handle)))
     monkeypatch.setattr(rs, "_skip_until", 0.0)
+    monkeypatch.setattr(rs, "_pool", ThreadPoolExecutor(max_workers=4))
+    rs._current.set(None)
     monkeypatch.setenv("REDACTOR_URL", "http://redactor:8080")
     monkeypatch.setenv("REDACTOR_MODE", "on")
     return Fake
+
+
+def finish_background_work():
+    rs._pool.shutdown(wait=True)
 
 
 def broken(request):
@@ -62,6 +72,7 @@ def test_shadow_changes_nothing_and_logs_only_types(container, monkeypatch, capl
     monkeypatch.setenv("REDACTOR_MODE", "shadow")
     with caplog.at_level(logging.INFO):
         assert rs.redact(TEXT)[0] == "maria here, call [PHONE]"
+        finish_background_work()
     assert "container only {'name': 1}" in caplog.text
     assert "maria" not in caplog.text and "0147" not in caplog.text
 
@@ -95,3 +106,92 @@ def test_failed_masking_keeps_message_out_of_every_saved_record(container):
     audit_log.clear_audit_log()
     assert "maria" not in saved and saved.count(rs.NOT_SAVED) == 3
 
+
+@pytest.fixture
+def stuck(container):
+    """A container that receives messages but doesn't answer until .release is set."""
+    release = threading.Event()
+    answer = container.reply
+
+    def wait(request):
+        release.wait(timeout=10)
+        return answer(request)
+
+    container.reply = staticmethod(wait)
+    container.release = release
+    yield container
+    release.set()
+
+
+def test_the_whole_call_has_one_time_limit(stuck, monkeypatch):
+    # The fake ignores httpx's own timeouts, so only the overall limit can end this call.
+    monkeypatch.setattr(rs, "TIMEOUT_SECONDS", 0.05)
+    assert rs.redact(TEXT)[0] == "maria here, call [PHONE]"
+    assert not stuck.release.is_set()
+    assert rs.mask_for_storage(TEXT) == rs.NOT_SAVED
+
+
+def test_each_message_is_masked_once(container):
+    masked, _ = rs.redact(TEXT)
+    assert rs.mask_for_storage(masked) == masked
+    assert container.calls == 1
+    rs.mask_for_storage("a different comment")
+    assert container.calls == 2
+
+
+def test_slow_replies_are_reported_without_the_message(container, monkeypatch, caplog):
+    monkeypatch.setattr(rs, "SLOW_SECONDS", -1)
+    assert rs.redact(TEXT)[0] == "[NAME] here, call [PHONE]"
+    assert "Redactor slow" in caplog.text
+    assert "maria" not in caplog.text
+
+
+def test_shadow_does_not_wait_for_the_container(stuck, monkeypatch):
+    monkeypatch.setenv("REDACTOR_MODE", "shadow")
+    assert rs.redact(TEXT)[0] == "maria here, call [PHONE]"
+    assert not stuck.release.is_set()
+
+
+def test_crisis_help_does_not_wait_and_the_saved_copy_is_masked_later(stuck, monkeypatch):
+    saved = []
+    monkeypatch.setattr(audit_log.persistence, "persist_event", lambda e: saved.append(dict(e)))
+    audit_log.clear_audit_log()
+
+    reply = generate_reply("maria here, I want to kill myself", session_id="crisis-1")
+
+    assert "988" in reply["response"]
+    assert not stuck.release.is_set()
+    json.dumps(audit_log.get_recent_events())  # readable by the admin console meanwhile
+    assert saved == []
+
+    stuck.release.set()
+    finish_background_work()
+    recorded = str(audit_log.get_recent_events())
+    audit_log.clear_audit_log()
+    assert {e["type"] for e in saved} == {"crisis_detected", "conversation_turn"}
+    assert {e["user_message"] for e in saved} == {"[NAME] here, call [PHONE]"}
+    assert "maria" not in recorded and rs.NOT_SAVED not in recorded
+    assert stuck.calls == 1
+
+
+def test_crisis_message_is_withheld_if_masking_fails(container):
+    container.reply = staticmethod(broken)
+    audit_log.clear_audit_log()
+    generate_reply("maria here, I want to kill myself", session_id="crisis-2")
+    finish_background_work()
+    recorded = str(audit_log.get_recent_events())
+    audit_log.clear_audit_log()
+    assert "maria" not in recorded and rs.NOT_SAVED in recorded
+
+
+def test_the_first_crisis_check_never_sends_the_raw_message_to_the_ai(monkeypatch):
+    seen = []
+
+    def spy(text, skip_llm=False):
+        seen.append((text, skip_llm))
+        return None
+
+    monkeypatch.setattr("app.services.chatbot.orchestrator.detect_crisis", spy)
+    generate_reply("call me at 212-555-0147 about something", session_id="raw-1")
+    assert seen
+    assert all(skip_llm for text, skip_llm in seen if "0147" in text)

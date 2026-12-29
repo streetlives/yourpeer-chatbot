@@ -199,12 +199,14 @@ The `_` prefix convention is enforced by audit log serialization — fields star
 | Mode | What decides | Use it for |
 |---|---|---|
 | `off` (default) | Built-in rules | Today's behavior |
-| `shadow` | Built-in rules. Differences are logged as types and counts only | Comparing before the switch |
+| `shadow` | Built-in rules. Differences are checked in the background and logged as types and counts only | Comparing before the switch |
 | `on` | The container, then the built-in rules check its output | After the comparison looks good |
 
 In `shadow` and `on`, message text is sent to the container at `REDACTOR_URL`. It has no login, so keep it on a private network.
 
-If the container fails or takes over 0.5 seconds, the chat continues with the built-in rules, the message and any comment are saved as "[message not saved: masking was unavailable]", and the container is not tried again for 30 seconds. Crisis phrase checks still run on every message.
+If the container fails or takes over 0.5 seconds in total, the chat continues with the built-in rules, the message and any comment are saved as "[message not saved: masking was unavailable]", and the container is not tried again for 30 seconds. Each message is masked once. Replies slower than 0.25 seconds are logged as a warning.
+
+Crisis phrases are checked before the container is called, so help is never delayed by it. The container then masks the saved copy in the background. Less obvious crisis messages are read by the AI, which needs masked text, so they can wait up to 0.5 seconds.
 
 ## Other Saved Text
 

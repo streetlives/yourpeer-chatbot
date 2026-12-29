@@ -2,17 +2,19 @@
 
 REDACTOR_MODE:
   off     built-in rules only (default)
-  shadow  built-in rules decide; the container's differences are counted, not applied
+  shadow  built-in rules decide; the container's differences are counted in the background
   on      the container decides, then the built-in rules check its output
 
-If the container fails, the built-in rules still apply and ``mask_for_storage`` withholds
-the message, because it may contain details those rules miss.
+If the container fails, the built-in rules still apply and the message is not saved,
+because it may contain details those rules miss.
 """
 
 import logging
 import os
 import time
 from collections import Counter
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import ContextVar
 
 import httpx
 
@@ -20,12 +22,18 @@ from app.privacy.pii_redactor import Detection, redact_pii
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT_SECONDS = 0.5
+TIMEOUT_SECONDS = 0.5       # the most a chat message waits, start to finish
+SLOW_SECONDS = 0.25         # answered, but slowly enough to look into
 RETRY_AFTER_SECONDS = 30
 NOT_SAVED = "[message not saved: masking was unavailable]"
 
 _client = httpx.Client(timeout=TIMEOUT_SECONDS)
+_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="redactor")
 _skip_until = 0.0
+
+# (masked text, what to save) for the message being handled, so each is masked once.
+# What to save is a Future while a crisis message is still being masked.
+_current: ContextVar[tuple | None] = ContextVar("masked_message", default=None)
 
 
 def mode() -> str:
@@ -33,21 +41,33 @@ def mode() -> str:
     return value if value in ("shadow", "on") else "off"
 
 
-def _call_container(text: str):
+def _fetch(text: str):
+    started = time.monotonic()
+    reply = _client.post(
+        os.environ["REDACTOR_URL"].rstrip("/") + "/redact",
+        json={"text": text},
+    )
+    reply.raise_for_status()
+    body = reply.json()
+    result = body["text"], [
+        Detection(d["type"].lower(), d["start"], d["end"]) for d in body["detections"]
+    ]
+    took = time.monotonic() - started
+    if took > SLOW_SECONDS:
+        logger.warning("Redactor slow: %.2f seconds", took)
+    return result
+
+
+def _call_container(text: str, background: bool = False):
     """Return (masked text, detections), or None if the container can't be used."""
     global _skip_until
     if time.monotonic() < _skip_until:
         return None
     try:
-        reply = _client.post(
-            os.environ["REDACTOR_URL"].rstrip("/") + "/redact",
-            json={"text": text},
-        )
-        reply.raise_for_status()
-        body = reply.json()
-        return body["text"], [
-            Detection(d["type"].lower(), d["start"], d["end"]) for d in body["detections"]
-        ]
+        if background:
+            return _fetch(text)
+        # httpx limits each step separately; this limits the whole call.
+        return _pool.submit(_fetch, text).result(timeout=TIMEOUT_SECONDS)
     except Exception as exc:
         # Only the error type: the message or URL could carry chat text.
         logger.error("Redactor unavailable: %s", type(exc).__name__)
@@ -55,9 +75,9 @@ def _call_container(text: str):
         return None
 
 
-def _redact_on(text: str):
+def _redact_on(text: str, background: bool = False):
     """Return (masked text, detections, complete). Incomplete means the container failed."""
-    result = _call_container(text)
+    result = _call_container(text, background)
     if result is None:
         return *redact_pii(text), False
     container_text, found = result
@@ -65,29 +85,54 @@ def _redact_on(text: str):
     return final, found + missed, True
 
 
-def redact(text: str):
-    """Return (masked text, detections) for the live chat. Never fails with the container."""
+def _text_to_save(text: str, background: bool = False) -> str:
+    masked, _, complete = _redact_on(text, background)
+    return masked if complete else NOT_SAVED
+
+
+def _compare(text: str, detections) -> None:
+    result = _call_container(text, background=True)
+    if result is None:
+        return
+    rules = Counter(d.pii_type for d in detections)
+    container = Counter(d.pii_type for d in result[1])
+    if rules != container:
+        logger.info(
+            "Redactor comparison: container only %s, rules only %s",
+            dict(container - rules), dict(rules - container),
+        )
+
+
+def redact(text: str, urgent: bool = False):
+    """Return (masked text, detections) for the live chat. Never fails with the container.
+
+    ``urgent`` is for a message with a crisis phrase. It gets the built-in rules at once,
+    and the container masks the saved copy in the background.
+    """
     current = mode()
     if current == "on" and text.strip():
-        return _redact_on(text)[:2]
+        if urgent:
+            masked, detections = redact_pii(text)
+            _current.set((masked, _pool.submit(_text_to_save, text, True)))
+        else:
+            masked, detections, complete = _redact_on(text)
+            _current.set((masked, masked if complete else NOT_SAVED))
+        return masked, detections
 
     masked, detections = redact_pii(text)
     if current == "shadow" and text.strip():
-        result = _call_container(text)
-        if result is not None:
-            rules = Counter(d.pii_type for d in detections)
-            container = Counter(d.pii_type for d in result[1])
-            if rules != container:
-                logger.info(
-                    "Redactor comparison: container only %s, rules only %s",
-                    dict(container - rules), dict(rules - container),
-                )
+        _pool.submit(_compare, text, detections)
     return masked, detections
 
 
-def mask_for_storage(text):
-    """Mask free text before it is saved. Withhold it if masking was incomplete."""
+def mask_for_storage(text) -> "str | Future | None":
+    """Mask free text before it is saved, or withhold it if masking was incomplete.
+
+    Returns a Future for a crisis message that is still being masked.
+    """
     if not text or mode() != "on":
         return redact_pii(text)[0] if text else text
-    masked, _, complete = _redact_on(text)
-    return masked if complete else NOT_SAVED
+    current = _current.get()
+    if current is not None and current[0] == text:
+        return current[1]
+    return _text_to_save(text)

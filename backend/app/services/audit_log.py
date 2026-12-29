@@ -17,6 +17,7 @@ import json
 import logging
 import threading
 from collections import deque, OrderedDict
+from concurrent.futures import Future
 from contextvars import ContextVar
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -24,7 +25,7 @@ from typing import Optional
 
 from app.privacy import retention
 from app.privacy.pii_redactor import redact_pii
-from app.privacy.redaction_service import mask_for_storage
+from app.privacy.redaction_service import NOT_SAVED, mask_for_storage
 from app.services import persistence
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,27 @@ def _clean_slots(slots: Optional[dict]) -> dict:
         k: _redact_text(v) for k, v in slots.items()
         if v is not None and not k.startswith("_") and k != "transcript"
     }
+
+
+def _record_message(event: dict) -> None:
+    """Record an event, finishing in the background if its message is still being masked."""
+    pending = event["user_message"] if isinstance(event["user_message"], Future) else None
+    if pending is not None:
+        event["user_message"] = NOT_SAVED  # shown until masking finishes
+    with _lock:
+        _events.append(event)
+        _register_conversation(event["session_id"], event)
+    if pending is None:
+        persistence.persist_event(event)
+        return
+
+    def finish(done: Future) -> None:
+        if not done.exception():
+            with _lock:
+                event["user_message"] = done.result()
+        persistence.persist_event(event)
+
+    pending.add_done_callback(finish)
 
 
 def _redact_text(value):
@@ -173,10 +195,7 @@ def log_conversation_turn(
     for k, v in kwargs.items():
         if v is not None and k not in event:
             event[k] = v
-    with _lock:
-        _events.append(event)
-        _register_conversation(session_id, event)
-    persistence.persist_event(event)
+    _record_message(event)
 
 
 def log_query_execution(
@@ -220,10 +239,7 @@ def log_crisis_detected(
         "user_message": mask_for_storage(user_message_redacted),
         "request_id": request_id,
     }
-    with _lock:
-        _events.append(event)
-        _register_conversation(session_id, event)
-    persistence.persist_event(event)
+    _record_message(event)
 
 
 def log_session_reset(session_id="", **kwargs):

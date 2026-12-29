@@ -86,7 +86,7 @@ def stub_pipeline(monkeypatch):
 
     ctrl = Controller()
 
-    def _redact(message):
+    def _redact(message, urgent=False):
         return message, "", []
 
     def _early(message, session_id):
