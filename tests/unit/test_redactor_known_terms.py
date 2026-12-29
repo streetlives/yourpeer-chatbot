@@ -1,6 +1,6 @@
 """The redactor container keeps its own copy of place and service names.
 
-If this fails, add the missing names to presidio-service/redactor/known_terms.txt.
+If this fails, add the missing names to presidio-service/redactor/allow_list.txt.
 Otherwise the redactor may mask them as people.
 """
 
@@ -13,7 +13,7 @@ from app.services.slot_extraction_regex import (
     _KNOWN_ORGS,
 )
 
-TERMS = Path(__file__).parents[2] / "presidio-service" / "redactor" / "known_terms.txt"
+TERMS = Path(__file__).parents[2] / "presidio-service" / "redactor" / "allow_list.txt"
 
 
 def test_redactor_knows_every_chatbot_place_and_service():

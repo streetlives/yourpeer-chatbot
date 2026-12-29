@@ -1,121 +1,77 @@
-"""Mask personal details with Presidio's own detectors. There are no custom detection rules here."""
+"""Find personal details with Presidio, then prepare the text each destination may see.
+
+presidio.yaml sets up the detectors and language models. policy.py says what to mask, and for whom.
+"""
 
 import re
 from pathlib import Path
 
 import tldextract
-from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-from presidio_analyzer.nlp_engine import NlpEngineProvider
-from presidio_analyzer.predefined_recognizers import (
-    AbaRoutingRecognizer,
-    CreditCardRecognizer,
-    CryptoRecognizer,
-    DateRecognizer,
-    EmailRecognizer,
-    IbanRecognizer,
-    IpRecognizer,
-    PhoneRecognizer,
-    SpacyRecognizer,
-    UrlRecognizer,
-    UsBankRecognizer,
-    UsHealthInsuranceMemberIdRecognizer,
-    UsItinRecognizer,
-    UsLicenseRecognizer,
-    UsMbiRecognizer,
-    UsPassportRecognizer,
-    UsSsnRecognizer,
-)
+from presidio_analyzer import AnalyzerEngineProvider
+from presidio_anonymizer import AnonymizerEngine
+from presidio_anonymizer.entities import RecognizerResult
+
+from redactor.policy import ALLOW_PATTERN, KEEP, LABELS, operators
 
 # Presidio's email check downloads a domain list on first use. Use the copy in the package,
 # because the service has no internet access.
 tldextract.extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
-# Each detector and the label it leaves behind.
-DETECTORS = [
-    (PhoneRecognizer, "PHONE"),
-    (EmailRecognizer, "EMAIL"),
-    (UrlRecognizer, "URL"),
-    (IpRecognizer, "IP_ADDRESS"),
-    (UsSsnRecognizer, "SSN"),
-    (UsItinRecognizer, "ID_NUMBER"),
-    (UsPassportRecognizer, "ID_NUMBER"),
-    (UsLicenseRecognizer, "ID_NUMBER"),
-    (UsMbiRecognizer, "ID_NUMBER"),
-    (UsHealthInsuranceMemberIdRecognizer, "ID_NUMBER"),
-    (CreditCardRecognizer, "CREDIT_CARD"),
-    (UsBankRecognizer, "ACCOUNT"),
-    (AbaRoutingRecognizer, "ACCOUNT"),
-    (IbanRecognizer, "ACCOUNT"),
-    (CryptoRecognizer, "ACCOUNT"),
-    (DateRecognizer, "DOB"),
-]
-MIN_SCORE = 0.3
-_MODELS = [
-    {"lang_code": "en", "model_name": "en_core_web_lg"},
-    {"lang_code": "es", "model_name": "es_core_news_md"},
-]
+CONFIG = Path(__file__).parent / "presidio.yaml"
 _SPANISH = re.compile(
-    r"\b(?:hola|soy|estoy|tengo|necesito|busco|quiero|quisiera|llamo|nombre|donde|d[oó]nde|para|comida|ropa"
+    r"\b(?:hola|soy|estoy|tengo|necesito|busco|quiero|quisiera|llamo|nombre|donde|d[oó]nde|para|comida|ropa|es"
     r"|refugio|albergue|ayuda|mi|mis|una|el|los|las|en|con|por|y|vivo|gracias|puedo|hay|cerca)\b",
     re.IGNORECASE,
 )
 
 
-def _never_masked():
-    """Places, services and identity words, for Presidio's allow list."""
-    lines = (Path(__file__).parent / "known_terms.txt").read_text("utf-8").splitlines()
-    terms = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
-    return [r"^\s*(?:" + "|".join(re.escape(t) for t in terms) + r")\s*$"]
-
-
 class Redactor:
-    def __init__(self):
-        nlp = NlpEngineProvider(
-            nlp_configuration={"nlp_engine_name": "spacy", "models": _MODELS}
-        ).create_engine()
-        registry = RecognizerRegistry(supported_languages=["en", "es"])
-        self._labels = {"PERSON": "NAME"}
-        for language in ("en", "es"):
-            # Names only. The model also marks boroughs, ages, "tonight" and ethnicity,
-            # which must stay readable.
-            registry.add_recognizer(
-                SpacyRecognizer(supported_language=language, supported_entities=["PERSON"])
-            )
-            for detector, label in DETECTORS:
-                options = {"supported_regions": ("US",)} if detector is PhoneRecognizer else {}
-                recognizer = detector(supported_language=language, **options)
-                registry.add_recognizer(recognizer)
-                self._labels.update(dict.fromkeys(recognizer.supported_entities, label))
-        self._allow = _never_masked()
-        self._analyzer = AnalyzerEngine(
-            registry=registry, nlp_engine=nlp, supported_languages=["en", "es"]
-        )
+    def __init__(self, config=CONFIG):
+        self._analyzer = AnalyzerEngineProvider(analyzer_engine_conf_file=config).create_engine()
+        # Presidio quietly uses its defaults if it can't read the file. Stop instead.
+        loaded = {e for r in self._analyzer.registry.recognizers for e in r.supported_entities}
+        if loaded != set(LABELS):
+            raise RuntimeError(f"presidio.yaml and policy.LABELS differ: {sorted(loaded ^ set(LABELS))}")
+        self._anonymizer = AnonymizerEngine()
         self.redact("warm up")
+
+    def _analyze(self, text, language, names):
+        return self._analyzer.analyze(
+            text,
+            language=language,
+            entities=[e for e in LABELS if names or e != "PERSON"],
+            allow_list=[ALLOW_PATTERN],
+            allow_list_match="regex",
+        )
 
     def detect(self, text):
         """Return sorted, non-overlapping (start, end, label) spans."""
-        results = self._analyzer.analyze(
-            text,
-            language="es" if len(_SPANISH.findall(text)) >= 2 else "en",
-            entities=list(self._labels),
-            score_threshold=MIN_SCORE,
-            allow_list=self._allow,
-            allow_list_match="regex",
-        )
+        # Number formats and hint words are checked in both languages, because people mix them.
+        # Names use one model: the wrong one mistakes ordinary words for names.
+        names_in = "es" if len(_SPANISH.findall(text)) >= 2 else "en"
+        results = [
+            r for language in self._analyzer.supported_languages
+            for r in self._analyze(text, language, names=language == names_in)
+        ]
         # The surest detector names the type, and names come last because they are the model's
         # guess. An overlap widens the mask, so nothing is left showing.
         found = []
         for r in sorted(results, key=lambda r: (r.entity_type == "PERSON", -r.score, r.start)):
-            start, end, label = r.start, r.end, self._labels[r.entity_type]
+            start, end, label = r.start, r.end, LABELS[r.entity_type]
             for other in [f for f in found if start < f[1] and end > f[0]]:
                 found.remove(other)
                 start, end, label = min(start, other[0]), max(end, other[1]), other[2]
             found.append((start, end, label))
         return sorted(found)
 
-    def redact(self, text):
+    def redact(self, text, keep=KEEP):
+        """Return the text for each destination, and every detail found, masked or not."""
         spans = self.detect(text)
-        out = text
-        for start, end, label in reversed(spans):
-            out = f"{out[:start]}[{label}]{out[end:]}"
-        return out, spans
+        found = [RecognizerResult(label, start, end, 1.0) for start, end, label in spans]
+        texts = {
+            destination: self._anonymizer.anonymize(
+                text, list(found), operators(destination, keep)
+            ).text
+            for destination in keep
+        }
+        return texts, spans

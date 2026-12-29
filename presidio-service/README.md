@@ -22,30 +22,44 @@ It listens on this computer only. The port has no login, so don't expose it.
 
 Masking is best effort. Don't promise users that everything is caught.
 
+## Where to change things
+
+| To change | Edit |
+|---|---|
+| Detectors, hint words, language models, score cutoff | `redactor/presidio.yaml` |
+| What must be masked, and what each destination may see | `redactor/policy.py` |
+| Words that are never masked | `redactor/allow_list.txt` |
+
+`/redact` returns one text per destination: `ai` for the AI provider and `saved` for stored records. Both mask the same details today. To let one keep a detail, add its label to `KEEP` in `policy.py`.
+
+If `presidio.yaml` is missing or broken, the service won't start. Presidio alone would quietly use its defaults.
+
 ## Known gaps
 
-Presidio's detectors miss 18 of the 58 private details in `tests/cases.json`. Each one is listed there under `missed`. **These reach the AI provider and saved chats when `REDACTOR_MODE=on`:**
+`tests/cases.json` holds made-up messages with 77 private details. Presidio masks 56 of them and hides none of the 177 useful words. **The rest would reach the AI provider and saved chats if `REDACTOR_MODE=on`:**
 
-- Street addresses and PO boxes
-- Dates written with words ("July 4, 1990") or dashes ("9-3-85")
-- Medicaid IDs and EBT card numbers
-- Social Security and license numbers with unusual spacing
+- Always-mask details (34 of 37 caught): EBT cards and license numbers written with spaces, and the last four digits of a Social Security number
+- Street addresses and PO boxes: none caught
+- Birth dates written with words ("July 4, 1990") or dashes ("9-3-85")
 - Some names, such as a name that is also a neighborhood
 
-The chatbot's built-in rules catch most of these today, so switching to `on` masks fewer of them. Also:
+Don't switch to `on` until `python tests/report.py --release` passes. Also:
 
 - Numbers written as words, such as "five five five"
 - Languages other than English and Spanish
+- Names in messages that mix the two, such as "I am Maria Lopez, mi medicaid es ...". Names are checked in one language per message
 - Any full date such as 4/15/2026 is masked, even an appointment
 - A missing space can look like a link, so "shelter.im scared" loses a word
-- A new service named after a person may be masked until it is added to `redactor/known_terms.txt`
+- A new service named after a person may be masked until it is added to `redactor/allow_list.txt`
 
 ## Test it
 
 ```bash
 pip install -r requirements.txt -c constraints.txt pytest httpx
 python -m pytest tests                                  # the code
-python tests/report.py --url http://localhost:8080      # the running container
+python tests/report.py                                  # scores by type, recall, precision and F2
+python tests/report.py --release                        # fails if any always-mask detail is missed
+python tests/report.py --url http://localhost:8080      # score the running container
 ```
 
 GitHub builds the image and runs both on every pull request that changes this folder (`.github/workflows/presidio-service.yml`). It does not publish the image.

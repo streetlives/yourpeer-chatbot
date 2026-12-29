@@ -48,8 +48,8 @@ jobs:
 
       - name: Check the running service
         run: |
-          pip install -q httpx
-          python tests/report.py --url http://localhost:8080
+          docker run --rm --network host --user root -v "$PWD/tests:/srv/tests:ro" yourpeer-redactor:local \
+            sh -c "pip install -q httpx && python tests/report.py --url http://localhost:8080"
 
       - name: Check that logs hold no message text
         run: |

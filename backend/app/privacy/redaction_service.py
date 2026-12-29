@@ -31,7 +31,7 @@ _client = httpx.Client(timeout=TIMEOUT_SECONDS)
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="redactor")
 _skip_until = 0.0
 
-# (masked text, what to save) for the message being handled, so each is masked once.
+# (text for the AI, what to save) for the message being handled, so each is masked once.
 # What to save is a Future while a crisis message is still being masked.
 _current: ContextVar[tuple | None] = ContextVar("masked_message", default=None)
 
@@ -49,7 +49,8 @@ def _fetch(text: str):
     )
     reply.raise_for_status()
     body = reply.json()
-    result = body["text"], [
+    texts = body["texts"]
+    result = (texts["ai"], texts["saved"]), [
         Detection(d["type"].lower(), d["start"], d["end"]) for d in body["detections"]
     ]
     took = time.monotonic() - started
@@ -59,7 +60,7 @@ def _fetch(text: str):
 
 
 def _call_container(text: str, background: bool = False):
-    """Return (masked text, detections), or None if the container can't be used."""
+    """Return ((text for the AI, text to save), detections), or None if it can't be used."""
     global _skip_until
     if time.monotonic() < _skip_until:
         return None
@@ -79,16 +80,17 @@ def _call_container(text: str, background: bool = False):
 
 
 def _redact_on(text: str, background: bool = False):
-    """Return (masked text, detections, complete). Incomplete means the container failed."""
+    """Return (text for the AI, what to save, detections)."""
     result = _call_container(text, background)
     if result is None:
-        return *redact_pii(text), False
-    return *result, True
+        masked, detections = redact_pii(text)
+        return masked, NOT_SAVED, detections
+    (for_ai, to_save), detections = result
+    return for_ai, to_save, detections
 
 
 def _text_to_save(text: str, background: bool = False) -> str:
-    masked, _, complete = _redact_on(text, background)
-    return masked if complete else NOT_SAVED
+    return _redact_on(text, background)[1]
 
 
 def _compare(text: str, detections) -> None:
@@ -116,8 +118,8 @@ def redact(text: str, urgent: bool = False):
             masked, detections = redact_pii(text)
             _current.set((masked, _pool.submit(_text_to_save, text, True)))
         else:
-            masked, detections, complete = _redact_on(text)
-            _current.set((masked, masked if complete else NOT_SAVED))
+            masked, to_save, detections = _redact_on(text)
+            _current.set((masked, to_save))
         return masked, detections
 
     masked, detections = redact_pii(text)

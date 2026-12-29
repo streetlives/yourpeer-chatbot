@@ -1,59 +1,98 @@
-"""Score the synthetic cases. Usage: python tests/report.py [tuning|holdout] [--url URL]"""
+"""Score the made-up messages in cases.json against redactor/policy.py.
+
+Usage: python tests/report.py [--url URL] [--release]
+
+Fails if something new is missed or a useful word is hidden. With --release, also fails if
+any always-masked detail is missed, including the known gaps. Run that before switching on.
+"""
 
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-
-def check(case, redacted):
-    """Return new leaks and wrongly masked words. A case's "missed" list holds known gaps."""
-    leaked = [v for v in case["mask"] if v in redacted and v not in case.get("missed", [])]
-    lost = [v for v in case["keep"] if v not in redacted]
-    return leaked, lost
+from redactor.policy import ALWAYS_MASK, BEST_EFFORT, KEEP  # noqa: E402
 
 
-def load(name=None):
-    cases = json.loads(Path(__file__).with_name("cases.json").read_text("utf-8"))
-    return [c for c in cases if name in (None, c["set"])]
+def load():
+    return json.loads(Path(__file__).with_name("cases.json").read_text("utf-8"))
+
+
+def check(case, text, destination="saved", keep=KEEP):
+    """Return (new leaks, wrongly hidden words) for one destination."""
+    known = case.get("missed", [])
+    leaked = [
+        value for value, label in case["mask"].items()
+        if value in text and value not in known and label not in keep[destination]
+    ]
+    hidden = [value for value, label in case["mask"].items()
+              if label in keep[destination] and value not in text]
+    return leaked, hidden + [word for word in case["keep"] if word not in text]
+
+
+def is_right(case, found):
+    """A detection is right if it touches something the case says is private."""
+    text = case["text"]
+    spans = [(text.index(v), text.index(v) + len(v)) for v in case["mask"]]
+    return any(found["start"] < end and found["end"] > start for start, end in spans)
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("set", nargs="?", choices=["tuning", "holdout"])
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", help="score a running container instead of this code")
+    parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
     if args.url:
         import httpx
 
         def redact(text):
-            return httpx.post(f"{args.url}/redact", json={"text": text}).raise_for_status().json()["text"]
+            return httpx.post(f"{args.url}/redact", json={"text": text}).raise_for_status().json()
     else:
         from redactor.engine import Redactor
 
         engine = Redactor()
 
         def redact(text):
-            return engine.redact(text)[0]
+            texts, spans = engine.redact(text)
+            return {"texts": texts, "detections": [{"start": s, "end": e} for s, e, _ in spans]}
 
-    cases = load(args.set)
-    to_mask = to_keep = leaks = losses = known = 0
+    cases = load()
+    total, masked = Counter(), Counter()
+    detections = right = failures = words = hidden_words = 0
     for case in cases:
-        redacted = redact(case["text"])
-        leaked, lost = check(case, redacted)
-        to_mask += len(case["mask"])
-        to_keep += len(case["keep"])
-        leaks += len(leaked)
-        known += len(case.get("missed", []))
-        losses += len(lost)
-        if leaked or lost:
-            print(f"{case['text']}\n  -> {redacted}\n  leaked={leaked} wrongly masked={lost}")
-    print(f"{len(cases)} messages: masked {to_mask - leaks - known}/{to_mask} private details "
-          f"({known} known gaps), "
-          f"kept {to_keep - losses}/{to_keep} useful words")
-    return 1 if leaks or losses else 0
+        reply = redact(case["text"])
+        for destination in KEEP:
+            leaked, hidden = check(case, reply["texts"][destination], destination)
+            if leaked or hidden:
+                failures += 1
+                print(f"{destination}: {case['text']}\n  -> {reply['texts'][destination]}\n"
+                      f"  leaked={leaked} wrongly hidden={hidden}")
+        saved = reply["texts"]["saved"]
+        for value, label in case["mask"].items():
+            total[label] += 1
+            masked[label] += value not in saved
+        words += len(case["keep"])
+        hidden_words += sum(word not in saved for word in case["keep"])
+        detections += len(reply["detections"])
+        right += sum(is_right(case, found) for found in reply["detections"])
+
+    for title, labels in (("Always mask", ALWAYS_MASK), ("Best effort", BEST_EFFORT)):
+        print(f"\n{title}: {sum(masked[x] for x in labels)}/{sum(total[x] for x in labels)}")
+        for label in sorted(labels):
+            print(f"  {label:<12} {masked[label]}/{total[label]}")
+    recall = sum(masked.values()) / sum(total.values())
+    precision = right / detections
+    f2 = 5 * precision * recall / (4 * precision + recall)
+    print(f"\n{len(cases)} messages. Recall {recall:.0%} (private details masked), "
+          f"precision {precision:.0%} (masks that were right), F2 {f2:.2f}")
+    print(f"Useful words kept: {words - hidden_words}/{words}")
+
+    blockers = sum(total[x] - masked[x] for x in ALWAYS_MASK)
+    print(f"Ready to switch on: {'no, ' + str(blockers) + ' always-masked details missed' if blockers else 'yes'}")
+    return 1 if failures or (args.release and blockers) else 0
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ def client():
 
 @pytest.mark.parametrize("case", load(), ids=lambda c: c["text"][:40])
 def test_synthetic_case(client, case):
-    redacted = client.post("/redact", json={"text": case["text"]}).json()["text"]
+    redacted = client.post("/redact", json={"text": case["text"]}).json()["texts"]["saved"]
     assert check(case, redacted) == ([], [])
     fixed = [v for v in case.get("missed", []) if v not in redacted]
     assert not fixed, f"now masked, so remove from 'missed' in cases.json: {fixed}"
@@ -37,7 +37,7 @@ def test_label_and_position(client, text, label):
     body = client.post("/redact", json={"text": text}).json()
     assert [d["type"] for d in body["detections"]] == [label]
     d = body["detections"][0]
-    assert body["text"] == f"{text[:d['start']]}[{label}]{text[d['end']:]}"
+    assert body["texts"]["ai"] == f"{text[:d['start']]}[{label}]{text[d['end']:]}"
 
 
 def test_redaction_makes_no_network_calls(client, monkeypatch):

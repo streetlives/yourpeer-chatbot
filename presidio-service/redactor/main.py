@@ -43,13 +43,13 @@ def health():
 @app.post("/redact")
 def redact(body: RedactRequest):
     try:
-        text, spans = app.state.redactor.redact(body.text)
+        texts, spans = app.state.redactor.redact(body.text)
     except Exception as exc:
         # No traceback: it could contain the message.
         log.error("redaction failed: %s", type(exc).__name__)
         return JSONResponse({"error": "redaction failed"}, status_code=500)
     log.info("redacted %s", dict(Counter(label for _, _, label in spans)))
     return {
-        "text": text,
+        "texts": texts,
         "detections": [{"type": t, "start": s, "end": e} for s, e, t in spans],
     }

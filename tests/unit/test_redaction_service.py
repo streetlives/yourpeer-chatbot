@@ -22,7 +22,7 @@ def container(monkeypatch):
     class Fake:
         calls = 0
         reply = staticmethod(lambda request: httpx.Response(200, json={
-            "text": "[NAME] here, call [PHONE]",
+            "texts": dict.fromkeys(("ai", "saved"), "[NAME] here, call [PHONE]"),
             "detections": [{"type": "NAME", "start": 0, "end": 5},
                            {"type": "PHONE", "start": 17, "end": 29}],
         }))
@@ -64,9 +64,21 @@ def test_on_uses_the_container_and_keeps_the_phone_warning(container):
 def test_on_leaves_masking_to_the_container(container):
     """The built-in rules are only a backup, so the container's answer stands."""
     container.reply = staticmethod(
-        lambda request: httpx.Response(200, json={"text": TEXT, "detections": []})
+        lambda request: httpx.Response(200, json={
+            "texts": {"ai": TEXT, "saved": TEXT}, "detections": []})
     )
     assert rs.redact(TEXT) == (TEXT, [])
+
+
+def test_the_ai_and_the_saved_record_each_get_their_own_text(container):
+    container.reply = staticmethod(lambda request: httpx.Response(200, json={
+        "texts": {"ai": "[NAME] for the ai", "saved": "[NAME] for the record"},
+        "detections": [],
+    }))
+    for_ai, _ = rs.redact(TEXT)
+    assert for_ai == "[NAME] for the ai"
+    assert rs.mask_for_storage(for_ai) == "[NAME] for the record"
+    assert container.calls == 1
 
 
 def test_shadow_changes_nothing_and_logs_only_types(container, monkeypatch, caplog):

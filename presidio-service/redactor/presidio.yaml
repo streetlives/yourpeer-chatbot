@@ -1,0 +1,134 @@
+# The whole Presidio setup: languages, models, detectors and hint words.
+# Format: https://presidio.dataprivacystack.org/analyzer/analyzer_engine_provider/
+# What gets masked, and for whom, is in policy.py.
+
+supported_languages: [en, es]
+default_score_threshold: 0.3
+
+nlp_configuration:
+  nlp_engine_name: spacy
+  models:
+    - lang_code: en
+      model_name: en_core_web_lg
+    - lang_code: es
+      model_name: es_core_news_md
+  ner_model_configuration:
+    default_score: 0.85
+    model_to_presidio_entity_mapping:
+      PER: PERSON
+      PERSON: PERSON
+    # Names only. The models also mark boroughs, ages, "tonight" and ethnicity, which must
+    # stay readable.
+    labels_to_ignore: [CARDINAL, DATE, EVENT, FAC, GPE, LANGUAGE, LAW, LOC, MISC, MONEY, NORP,
+      ORDINAL, ORG, PERCENT, PRODUCT, QUANTITY, TIME, WORK_OF_ART]
+
+# Hint words near a match raise its score. Presidio looks five words back by default. This
+# also looks three words ahead, for "219-09-9999 is my social".
+context_aware_enhancer:
+  context_prefix_count: 5
+  context_suffix_count: 3
+
+# All of these are Presidio's own. "context" is the hint words. Where English has none listed,
+# the detector's built-in English hints apply.
+recognizer_registry:
+  recognizers:
+    - name: SpacyRecognizer
+      type: predefined
+      supported_entities: [PERSON]
+    - name: PhoneRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [teléfono, telefono, celular, número, numero, llamar, llámame, llamame]
+    - name: EmailRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [correo, electrónico, electronico, email]
+    - name: UrlRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [enlace, sitio, página, pagina]
+    - name: IpRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [ip, dirección, direccion]
+    - name: UsSsnRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [seguro, social, ssn]
+    - name: UsItinRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [itin, impuestos, contribuyente]
+    - name: UsPassportRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [pasaporte]
+    - name: UsLicenseRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [licencia, conducir, identificación, identificacion]
+    - name: UsMbiRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [medicare, medicaid, beneficiario]
+    - name: UsHealthInsuranceMemberIdRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+          context: [member, subscriber, insurance, policy, medicaid]
+        - language: es
+          context: [medicaid, miembro, póliza, poliza, aseguranza]
+    - name: CreditCardRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [tarjeta, crédito, credito, débito, debito, visa, mastercard]
+    - name: UsBankRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [cuenta, banco, número, numero]  # spaCy skips "cuenta" as filler
+    - name: AbaRoutingRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [ruta, banco, routing]
+    - name: IbanRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [iban, cuenta, banco]
+    - name: CryptoRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [bitcoin, billetera, cripto]
+    - name: DateRecognizer
+      type: predefined
+      supported_languages:
+        - language: en
+        - language: es
+          context: [fecha, nacimiento, nací, naci, cumpleaños]
