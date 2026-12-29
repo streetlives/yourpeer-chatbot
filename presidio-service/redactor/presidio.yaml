@@ -27,8 +27,9 @@ nlp_configuration:
 context_aware_enhancer:
   context_prefix_count: 5
   context_suffix_count: 3
+  context_matching_mode: whole_word  # so "lic" doesn't match inside "public"
 
-# All of these are Presidio's own. "context" is the hint words. Where English has none listed,
+# Presidio's own detectors come first, then three of ours. "context" is the hint words. Where English has none listed,
 # the detector's built-in English hints apply.
 recognizer_registry:
   recognizers:
@@ -132,3 +133,78 @@ recognizer_registry:
         - language: en
         - language: es
           context: [fecha, nacimiento, nací, naci, cumpleaños]
+
+    # Ours, for numbers Presidio has no detector for. Most patterns score 0.2, below the
+    # 0.3 cutoff, so they count only when a hint word is nearby. Test every change with
+    # tests/report.py, because these digits also appear in addresses, years and room numbers.
+
+    # 16 to 19 digits, spaced any way. New York cards have 19. Skips a list of years.
+    - name: EbtCardRecognizer
+      type: custom
+      supported_entity: EBT_CARD
+      supported_languages:
+        - language: en
+          context: [ebt, snap, benefit, benefits, stamp, stamps, card]
+        - language: es
+          context: [ebt, snap, beneficio, beneficios, cupón, cupones, tarjeta]
+      patterns:
+        - name: 16 to 19 digits
+          regex: '(?<![\d-])(?!(?:(?:19|20)\d\d[ -]?){4})\d(?:[ -]?\d){15,18}(?![\d-])'
+          score: 0.2
+
+    # Presidio finds licenses written without spaces. These are the spaced forms.
+    - name: SpacedLicenseRecognizer
+      type: custom
+      supported_entity: US_DRIVER_LICENSE
+      supported_languages:
+        - language: en
+          context: [driver, drivers, license, licence, permit, dmv, idnyc, identification]
+        - language: es
+          context: [licencia, conducir, permiso, dmv, idnyc, identificación, identificacion]
+      patterns:
+        - name: New York, 9 digits
+          regex: '(?<![\d-])\d{3}[ -]\d{3}[ -]\d{3}(?![ -]?\d)'
+          score: 0.2
+        - name: right after "ID"  # scores above the cutoff, because "ID" is part of the match rule
+          regex: '(?<=\bid(?:\s+(?:number|card|is))?[\s:#]{1,3})\d{3}[ -]\d{3}[ -]\d{3}(?![ -]?\d)'
+          score: 0.4
+        - name: New Jersey, a letter and 14 digits
+          regex: '\b[A-Z]\d{4}[ -]\d{5}[ -]\d{5}\b'
+          score: 0.2
+
+    # Four digits alone could be a year, address, room or payment. So the wording must tie the
+    # digits to the number itself: "last 4 of my social is 1234", not "the last 4 places I
+    # called: 1234 Broadway social services".
+    - name: SsnLastFourRecognizer
+      type: custom
+      supported_entity: US_SSN_LAST_FOUR
+      supported_languages:
+        - language: en
+          context: [social, ssn, ss]
+        - language: es
+          context: [social, ssn]
+      patterns:
+        - name: last 4 of my social is 1234
+          regex: "(?<=\\blast\\s+(?:4|four)(?:\\s+(?:digits|numbers))?(?:\\s+(?:of|for|on|in))?(?:\\s+(?:my|the))?\\s+(?:ssn|social(?:\\s+security)?(?:\\s+number)?)[\\s,:?=-]*(?:(?:is|are|was|it'?s)\\s+)?)\\d{4}\\b"
+          score: 0.2
+        - name: social last 4 is 1234
+          regex: "(?<=\\b(?:ssn|social(?:\\s+security)?(?:\\s+number)?)(?:'?s)?[\\s,:]+last\\s+(?:4|four)(?:\\s+(?:digits|numbers))?[\\s,:?=-]*(?:(?:is|are|was|it'?s)\\s+)?)\\d{4}\\b"
+          score: 0.2
+        - name: last 4 is 1234 for my social
+          regex: "(?<=\\blast\\s+(?:4|four)(?:\\s+(?:digits|numbers))?[\\s,:?=-]*(?:(?:is|are|was)\\s+)?)\\d{4}\\b(?=\\s+(?:for|of|on)\\s+(?:my\\s+)?(?:ssn|social)\\b)"
+          score: 0.2
+        - name: 1234 is the last 4 of my social
+          regex: "\\b\\d{4}\\b(?=[\\s,]+(?:(?:is|are)\\s+)?(?:the\\s+)?last\\s+(?:4|four)(?:\\s+(?:digits|numbers))?(?:\\s+of)?(?:\\s+my)?\\s+(?:ssn|social)\\b)"
+          score: 0.2
+        - name: my social ends in 1234
+          regex: "(?<=\\b(?:ssn|ss\\s+number|social(?:\\s+security)?(?:\\s+number)?)\\s+(?:ends?|ending)\\s+(?:in|with)\\s+)\\d{4}\\b"
+          score: 0.2
+        - name: my SSN is 1234
+          regex: "(?<=\\b(?:ssn|ss\\s+number|social\\s+security\\s+number|my\\s+social)(?:\\s+is)?[\\s:#]{1,3})\\d{4}\\b"
+          score: 0.2
+        - name: xxx-xx-1234
+          regex: "(?<=[x*]{3}[ -]?[x*]{2}[ -]?)\\d{4}\\b"
+          score: 0.5
+        - name: últimos 4 de mi social son 1234, or mi social termina en 1234
+          regex: "(?<=\\b(?:[uú]ltimos\\s+(?:4|cuatro)(?:\\s+(?:d[ií]gitos|n[uú]meros))?\\s+(?:de|del)\\s+(?:mi\\s+)?(?:seguro\\s+)?social[\\s,:]*(?:(?:es|son)\\s+)?|social\\s+termina\\s+en\\s+))\\d{4}\\b"
+          score: 0.2

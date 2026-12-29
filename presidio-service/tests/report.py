@@ -91,7 +91,7 @@ def main():
     print(f"Useful words kept: {words - hidden_words}/{words}")
 
     blockers = sum(total[x] - masked[x] for x in ALWAYS_MASK)
-    print(f"Ready to switch on: {'no, ' + str(blockers) + ' always-masked details missed' if blockers else 'yes'}")
+    print(f"Release check: {str(blockers) + ' always-masked details missed' if blockers else 'passed'}")
     return 1 if failures or (args.release and blockers) else 0
 
 

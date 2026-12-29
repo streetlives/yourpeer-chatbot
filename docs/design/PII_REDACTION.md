@@ -194,7 +194,7 @@ The `_` prefix convention is enforced by audit log serialization — fields star
 
 ## Redactor Container
 
-`presidio-service/` runs Microsoft Presidio. It uses only Presidio's own detectors, with no custom rules. They miss street addresses, many birth dates and some spaced-out ID numbers, most of which the built-in rules catch. It returns separate text for the AI provider and for saved records, set in `presidio-service/redactor/policy.py`. Both mask the same details today. Compare the two in `shadow` before using `on`. The known gaps are listed in `presidio-service/README.md`. `REDACTOR_MODE` controls it:
+`presidio-service/` runs Microsoft Presidio. It uses Presidio's own detectors, plus three small custom ones for EBT cards, spaced driver license numbers and the last four digits of a Social Security number. They miss street addresses and many birth dates, most of which the built-in rules catch. It returns separate text for the AI provider and for saved records, set in `presidio-service/redactor/policy.py`. Both mask the same details today. Compare the two in `shadow` before using `on`. The known gaps are listed in `presidio-service/README.md`. `REDACTOR_MODE` controls it:
 
 | Mode | What decides | Use it for |
 |---|---|---|

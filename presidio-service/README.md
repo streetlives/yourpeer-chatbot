@@ -1,6 +1,6 @@
 # YourPeer redactor
 
-A small local service that masks private details in chat messages. Only Microsoft Presidio's own detectors decide what is private. There are no custom detection rules. The chatbot uses it when `REDACTOR_MODE` is `shadow` or `on` (see `docs/design/PII_REDACTION.md`).
+A small local service that masks private details in chat messages. Microsoft Presidio's own detectors do most of the work. We add three small ones, for EBT cards, driver licenses written with spaces, and the last four digits of a Social Security number. The chatbot uses it when `REDACTOR_MODE` is `shadow` or `on` (see `docs/design/PII_REDACTION.md`).
 
 ## Run it
 
@@ -16,7 +16,7 @@ It listens on this computer only. The port has no login, so don't expose it.
 
 ## What it does
 
-- **Masks:** phone, email, links, IP addresses, names, Social Security, passport, license and Medicare numbers, card, bank and routing numbers, and dates such as 04/12/2001.
+- **Masks:** phone, email, links, IP addresses, names, Social Security, passport, license and Medicare numbers, EBT, card, bank and routing numbers, and dates such as 04/12/2001.
 - **Keeps:** age, gender, race, ethnicity, sexual orientation, borough, neighborhood, service names.
 - **Never logs or stores message text.** Logs hold only counts, such as `{'PHONE': 1}`.
 
@@ -36,14 +36,18 @@ If `presidio.yaml` is missing or broken, the service won't start. Presidio alone
 
 ## Known gaps
 
-`tests/cases.json` holds made-up messages with 77 private details. Presidio masks 56 of them and hides none of the 177 useful words. **The rest would reach the AI provider and saved chats if `REDACTOR_MODE=on`:**
+`tests/cases.json` holds 236 made-up messages with 125 private details. The service masks 107 and hides none of the 257 useful words. All 85 always-mask details are caught, but some of the rules were tuned on these messages, so expect misses on real ones.
 
-- Always-mask details (34 of 37 caught): EBT cards and license numbers written with spaces, and the last four digits of a Social Security number
+**These would reach the AI provider and saved chats if `REDACTOR_MODE=on`:**
+
 - Street addresses and PO boxes: none caught
 - Birth dates written with words ("July 4, 1990") or dashes ("9-3-85")
 - Some names, such as a name that is also a neighborhood
+- Four digits called "my last four" without saying of what
 
-Don't switch to `on` until `python tests/report.py --release` passes. Also:
+The chatbot's built-in rules catch most street addresses today, so compare the two in `shadow` before using `on`. Also:
+
+- Three groups of three digits near a word like "license" are masked, even "license plates 200 300 400"
 
 - Numbers written as words, such as "five five five"
 - Languages other than English and Spanish

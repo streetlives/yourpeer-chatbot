@@ -1,9 +1,10 @@
-"""Presidio's own detectors decide what is private, and policy.py decides who may see it."""
+"""presidio.yaml decides what is found, and policy.py decides who may see it."""
 
 import re
 
 import pytest
 import requests
+from presidio_analyzer import PatternRecognizer
 
 from redactor import policy
 from redactor.engine import Redactor
@@ -14,9 +15,9 @@ def engine():
     return Redactor()
 
 
-def test_every_detector_comes_from_presidio(engine):
-    for recognizer in engine._analyzer.registry.recognizers:
-        assert type(recognizer).__module__.startswith("presidio_analyzer."), recognizer.name
+def test_the_only_custom_recognizers_are_the_three_we_chose(engine):
+    custom = {r.name for r in engine._analyzer.registry.recognizers if type(r) is PatternRecognizer}
+    assert custom == {"EbtCardRecognizer", "SpacedLicenseRecognizer", "SsnLastFourRecognizer"}
 
 
 @pytest.mark.parametrize("text", [
@@ -94,3 +95,13 @@ def test_a_broken_config_stops_the_service_instead_of_using_presidio_defaults(tm
 ])
 def test_ordinary_numbers_are_not_phone_numbers(engine, text):
     assert engine.redact(text)[0]["ai"] == text
+
+
+@pytest.mark.parametrize("number,hint", [
+    ("6004 8612 3456 7890 123", "EBT card"),
+    ("482 913 775", "driver license"),
+    ("4471", "last 4 of my social"),
+])
+def test_custom_numbers_are_masked_only_with_a_hint(engine, number, hint):
+    assert number not in engine.redact(f"{hint} {number}")[0]["ai"]
+    assert number in engine.redact(f"the code is {number}")[0]["ai"]
