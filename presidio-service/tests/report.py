@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 
 def check(case, redacted):
-    """Return values that leaked and words that were wrongly masked."""
-    leaked = [v for v in case["mask"] if v in redacted]
+    """Return new leaks and wrongly masked words. A case's "missed" list holds known gaps."""
+    leaked = [v for v in case["mask"] if v in redacted and v not in case.get("missed", [])]
     lost = [v for v in case["keep"] if v not in redacted]
     return leaked, lost
 
@@ -39,17 +39,19 @@ def main():
             return engine.redact(text)[0]
 
     cases = load(args.set)
-    to_mask = to_keep = leaks = losses = 0
+    to_mask = to_keep = leaks = losses = known = 0
     for case in cases:
         redacted = redact(case["text"])
         leaked, lost = check(case, redacted)
         to_mask += len(case["mask"])
         to_keep += len(case["keep"])
         leaks += len(leaked)
+        known += len(case.get("missed", []))
         losses += len(lost)
         if leaked or lost:
             print(f"{case['text']}\n  -> {redacted}\n  leaked={leaked} wrongly masked={lost}")
-    print(f"{len(cases)} messages: masked {to_mask - leaks}/{to_mask} private details, "
+    print(f"{len(cases)} messages: masked {to_mask - leaks - known}/{to_mask} private details "
+          f"({known} known gaps), "
           f"kept {to_keep - losses}/{to_keep} useful words")
     return 1 if leaks or losses else 0
 

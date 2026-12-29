@@ -1,4 +1,4 @@
-# Places and services that must never be masked as names. One per line.
+# Words that must never be masked: places, services and who someone is. One per line.
 # The first block mirrors the chatbot's own lists.
 ali forney
 ali forney center
@@ -130,3 +130,87 @@ trinity place shelter
 violence intervention program
 womankind
 yourpeer
+yourpeer.nyc
+www.yourpeer.nyc
+
+# Who someone is. These match people to services
+black
+white
+brown
+african
+african american
+african-american
+asian
+latina
+latino
+latinx
+latine
+latinas
+latinos
+hispanic
+hispanics
+hispano
+hispana
+chicana
+chicano
+dominican
+dominicano
+dominicana
+puerto rican
+boricua
+mexican
+mexicano
+mexicana
+haitian
+jamaican
+caribbean
+garifuna
+native
+native american
+indigenous
+indigena
+indígena
+arab
+muslim
+jewish
+chinese
+korean
+indian
+afro-latina
+afro-latino
+afro latina
+afro latino
+gay
+lesbian
+lesbiana
+bi
+bisexual
+queer
+straight
+lgbt
+lgbtq
+lgbtqia
+lgbtq+
+trans
+transgender
+transgénero
+transgenero
+trans man
+trans woman
+non-binary
+nonbinary
+non binary
+no binario
+no binaria
+enby
+genderqueer
+agender
+intersex
+man
+woman
+male
+female
+boy
+girl
+hombre
+mujer

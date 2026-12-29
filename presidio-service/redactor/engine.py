@@ -1,79 +1,71 @@
-"""Mask personal details with Presidio, plus rules for what its own detectors miss."""
+"""Mask personal details with Presidio's own detectors. There are no custom detection rules here."""
 
+import re
 from pathlib import Path
 
-import regex
 import tldextract
 from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
 from presidio_analyzer.nlp_engine import NlpEngineProvider
 from presidio_analyzer.predefined_recognizers import (
+    AbaRoutingRecognizer,
+    CreditCardRecognizer,
+    CryptoRecognizer,
+    DateRecognizer,
+    EmailRecognizer,
+    IbanRecognizer,
+    IpRecognizer,
     PhoneRecognizer,
+    SpacyRecognizer,
+    UrlRecognizer,
     UsBankRecognizer,
+    UsHealthInsuranceMemberIdRecognizer,
     UsItinRecognizer,
     UsLicenseRecognizer,
+    UsMbiRecognizer,
     UsPassportRecognizer,
     UsSsnRecognizer,
 )
-
-from redactor.rules import CUED, IDENTITY, RULES
 
 # Presidio's email check downloads a domain list on first use. Use the copy in the package,
 # because the service has no internet access.
 tldextract.extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
-LABELS = {
-    "PHONE_NUMBER": "PHONE",
-    "EMAIL_ADDRESS": "EMAIL",
-    "URL": "URL",
-    "IP_ADDRESS": "IP_ADDRESS",
-    "CREDIT_CARD": "CREDIT_CARD",
-    "IBAN_CODE": "ACCOUNT",
-    "CRYPTO": "ACCOUNT",
-    "US_BANK_NUMBER": "ACCOUNT",
-    "US_SSN": "SSN",
-    "US_ITIN": "ID_NUMBER",
-    "US_PASSPORT": "ID_NUMBER",
-    "US_DRIVER_LICENSE": "ID_NUMBER",
-    "PERSON": "NAME",
-}
-# Asked for by name on purpose. Presidio's NRP entity covers nationality, religion and
-# ethnicity, LOCATION covers boroughs, and DATE_TIME covers "tonight" and ages. All must
-# stay readable. rules.py handles birth dates.
-ENTITIES = list(LABELS)
-SURE = 0.5  # below this, a rule with a cue word such as "account" names the type better
-# Without a link prefix, "need shelter.im scared" looks like a web address.
-_REAL_URL = regex.compile(r"^https?://|^www\.|/|\.(?:com|org|net|edu|gov|io|info|app|nyc)$", regex.IGNORECASE)
-_OWN_SITE = regex.compile(r"^(?:https?://)?(?:www\.)?yourpeer\.nyc/?$", regex.IGNORECASE)
-_SPANISH_CUES = {
-    UsSsnRecognizer: ["seguro", "social", "ssn"],
-    UsPassportRecognizer: ["pasaporte"],
-    UsBankRecognizer: ["cuenta", "banco"],
-    UsLicenseRecognizer: ["licencia", "identificación"],
-    UsItinRecognizer: ["itin"],
-}
-
+# Each detector and the label it leaves behind.
+DETECTORS = [
+    (PhoneRecognizer, "PHONE"),
+    (EmailRecognizer, "EMAIL"),
+    (UrlRecognizer, "URL"),
+    (IpRecognizer, "IP_ADDRESS"),
+    (UsSsnRecognizer, "SSN"),
+    (UsItinRecognizer, "ID_NUMBER"),
+    (UsPassportRecognizer, "ID_NUMBER"),
+    (UsLicenseRecognizer, "ID_NUMBER"),
+    (UsMbiRecognizer, "ID_NUMBER"),
+    (UsHealthInsuranceMemberIdRecognizer, "ID_NUMBER"),
+    (CreditCardRecognizer, "CREDIT_CARD"),
+    (UsBankRecognizer, "ACCOUNT"),
+    (AbaRoutingRecognizer, "ACCOUNT"),
+    (IbanRecognizer, "ACCOUNT"),
+    (CryptoRecognizer, "ACCOUNT"),
+    (DateRecognizer, "DOB"),
+]
+MIN_SCORE = 0.3
 _MODELS = [
     {"lang_code": "en", "model_name": "en_core_web_lg"},
     {"lang_code": "es", "model_name": "es_core_news_md"},
 ]
-_SPANISH = regex.compile(
+_SPANISH = re.compile(
     r"\b(?:hola|soy|estoy|tengo|necesito|busco|quiero|quisiera|llamo|nombre|donde|d[oó]nde|para|comida|ropa"
     r"|refugio|albergue|ayuda|mi|mis|una|el|los|las|en|con|por|y|vivo|gracias|puedo|hay|cerca)\b",
-    regex.IGNORECASE,
-)
-_TERMS = [
-    line.strip()
-    for line in (Path(__file__).parent / "known_terms.txt").read_text("utf-8").splitlines()
-    if line.strip() and not line.startswith("#")
-]
-_KNOWN = regex.compile(
-    r"(?<!\w)(?:" + "|".join(regex.escape(t) for t in sorted(_TERMS, key=len, reverse=True)) + r")(?!\w)",
-    regex.IGNORECASE,
+    re.IGNORECASE,
 )
 
 
-def _overlaps(span, spans):
-    return any(span[0] < end and span[1] > start for start, end in spans)
+def _never_masked():
+    """Places, services and identity words, for Presidio's allow list."""
+    lines = (Path(__file__).parent / "known_terms.txt").read_text("utf-8").splitlines()
+    terms = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    return [r"^\s*(?:" + "|".join(re.escape(t) for t in terms) + r")\s*$"]
 
 
 class Redactor:
@@ -82,64 +74,43 @@ class Redactor:
             nlp_configuration={"nlp_engine_name": "spacy", "models": _MODELS}
         ).create_engine()
         registry = RecognizerRegistry(supported_languages=["en", "es"])
-        registry.load_predefined_recognizers(languages=["en", "es"], nlp_engine=nlp)
-        # The defaults include other countries, whose formats match ordinary numbers.
-        registry.remove_recognizer("PhoneRecognizer")
+        self._labels = {"PERSON": "NAME"}
         for language in ("en", "es"):
+            # Names only. The model also marks boroughs, ages, "tonight" and ethnicity,
+            # which must stay readable.
             registry.add_recognizer(
-                PhoneRecognizer(supported_regions=("US",), supported_language=language)
+                SpacyRecognizer(supported_language=language, supported_entities=["PERSON"])
             )
-        for recognizer, cues in _SPANISH_CUES.items():
-            registry.add_recognizer(recognizer(supported_language="es", context=cues))
+            for detector, label in DETECTORS:
+                options = {"supported_regions": ("US",)} if detector is PhoneRecognizer else {}
+                recognizer = detector(supported_language=language, **options)
+                registry.add_recognizer(recognizer)
+                self._labels.update(dict.fromkeys(recognizer.supported_entities, label))
+        self._allow = _never_masked()
         self._analyzer = AnalyzerEngine(
             registry=registry, nlp_engine=nlp, supported_languages=["en", "es"]
         )
         self.redact("warm up")
 
-    def _is_name(self, text, start, end, language):
-        """Reject spans that are only places, services or identity words."""
-        span = text[start:end]
-        if any(ch.isdigit() for ch in span):
-            return False
-        if language == "es" and any(w[0].islower() for w in span.split()):
-            return False
-        covered = [m.span() for p in (_KNOWN, IDENTITY) for m in p.finditer(text)]
-        rest = [
-            i for i in range(start, end)
-            if text[i].isalpha() and not any(s <= i < e for s, e in covered)
-        ]
-        return bool(rest)
-
     def detect(self, text):
         """Return sorted, non-overlapping (start, end, label) spans."""
-        language = "es" if len(_SPANISH.findall(text)) >= 2 else "en"
-        sure, unsure, names = [], [], []
-        for r in sorted(
-            self._analyzer.analyze(text, language=language, entities=ENTITIES, score_threshold=0.4),
-            key=lambda r: (-r.score, r.start),
-        ):
-            span = text[r.start:r.end]
-            if r.entity_type == "URL" and (_OWN_SITE.match(span) or not _REAL_URL.search(span)):
-                continue
-            group = names if r.entity_type == "PERSON" else sure if r.score >= SURE else unsure
-            group.append((r.start, r.end, LABELS[r.entity_type]))
-
-        cued, extra = [], []
-        for rule in RULES:
-            label, pattern = rule
-            for m in pattern.finditer(text):
-                if label != "NAME" or self._is_name(text, *m.span(), "en"):
-                    (cued if rule in CUED else extra).append((*m.span(), label.removeprefix("STATED_")))
-        names = [n for n in names if self._is_name(text, *n[:2], language)]
-
-        # Earlier groups name the type. An overlap widens the mask, so nothing is left showing.
+        results = self._analyzer.analyze(
+            text,
+            language="es" if len(_SPANISH.findall(text)) >= 2 else "en",
+            entities=list(self._labels),
+            score_threshold=MIN_SCORE,
+            allow_list=self._allow,
+            allow_list_match="regex",
+        )
+        # The surest detector names the type, and names come last because they are the model's
+        # guess. An overlap widens the mask, so nothing is left showing.
         found = []
-        for start, end, label in sure + cued + unsure + extra:
-            for other in [f for f in found if _overlaps((start, end), [f[:2]])]:
+        for r in sorted(results, key=lambda r: (r.entity_type == "PERSON", -r.score, r.start)):
+            start, end, label = r.start, r.end, self._labels[r.entity_type]
+            for other in [f for f in found if start < f[1] and end > f[0]]:
                 found.remove(other)
                 start, end, label = min(start, other[0]), max(end, other[1]), other[2]
             found.append((start, end, label))
-        found += [n for n in names if not _overlaps(n[:2], [f[:2] for f in found])]
         return sorted(found)
 
     def redact(self, text):

@@ -194,7 +194,7 @@ The `_` prefix convention is enforced by audit log serialization — fields star
 
 ## Redactor Container
 
-`presidio-service/` runs Microsoft Presidio. Presidio's own detectors come first, and extra rules cover what they miss, such as street addresses, birth dates and Medicaid IDs in English and Spanish. `REDACTOR_MODE` controls it:
+`presidio-service/` runs Microsoft Presidio. It uses only Presidio's own detectors, with no custom rules. They miss street addresses, many birth dates, Medicaid IDs and EBT cards, most of which the built-in rules catch. Compare the two in `shadow` before using `on`. The known gaps are listed in `presidio-service/README.md`. `REDACTOR_MODE` controls it:
 
 | Mode | What decides | Use it for |
 |---|---|---|
