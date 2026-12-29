@@ -22,6 +22,17 @@ It listens on this computer only. The port has no login, so don't expose it.
 
 Masking is best effort. Don't promise users that everything is caught.
 
+## Health checks
+
+| Check | What it asks | If it keeps failing |
+|---|---|---|
+| `GET /health` | Is the program responding? | Restart it |
+| `GET /ready` | Can it still mask? It masks two built-in, made-up messages, one in English and one in Spanish | Stop sending it messages, and alert someone |
+
+`/ready` answers `200` with `ready`, or `503` with `not ready`. It gives no reason, and logs only the error type. Neither check answers until both language models are loaded.
+
+Check every 10 seconds, wait up to 3 seconds, and act after 3 failures in a row. Allow 60 seconds to start. The image's own Docker check uses `/health`. Set up `/ready` wherever the service is hosted.
+
 ## Where to change things
 
 | To change | Edit |

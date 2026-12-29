@@ -72,3 +72,28 @@ def test_failure_does_not_expose_message(client, caplog, monkeypatch):
     reply = client.post("/redact", json={"text": "zebra"})
     assert reply.status_code == 500
     assert "zebra" not in reply.text + caplog.text
+
+
+def test_ready_when_masking_works(client):
+    reply = client.get("/ready")
+    assert (reply.status_code, reply.json()) == (200, {"status": "ready"})
+
+
+def _raise(text, keep):
+    raise ValueError(text)
+
+
+@pytest.mark.parametrize("broken", [
+    _raise,
+    lambda text, keep: ({"ready": text}, []),
+    # The English sample is masked and the Spanish one isn't.
+    lambda text, keep: ({"ready": main.READY_CHECKS[text] if text.startswith("My") else text}, []),
+], ids=["error", "nothing masked", "one language"])
+def test_not_ready_when_masking_fails(client, caplog, monkeypatch, broken):
+    monkeypatch.setattr(main.app.state.redactor, "redact", broken)
+    reply = client.get("/ready")
+    assert (reply.status_code, reply.json()) == (503, {"status": "not ready"})
+    assert "not ready" in caplog.text
+    assert "Lopez" not in caplog.text and "212-555" not in caplog.text
+    # The process still responds, so it shouldn't be restarted for this.
+    assert client.get("/health").status_code == 200

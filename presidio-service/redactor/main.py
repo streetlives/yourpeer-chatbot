@@ -11,6 +11,14 @@ from pydantic import BaseModel, Field
 
 from redactor.engine import Redactor
 
+# Made-up messages for /ready, one per language model, and what masking must turn them into.
+READY_CHECKS = {
+    "My name is Maria Lopez, call 212-555-0147, ssn 219-09-9999":
+        "My name is [NAME], call [PHONE], ssn [SSN]",
+    "Hola, me llamo Maria Lopez y mi telefono es 212-555-0147":
+        "Hola, me llamo [NAME] y mi telefono es [PHONE]",
+}
+
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("presidio-analyzer").setLevel(logging.ERROR)
 log = logging.getLogger("redactor")
@@ -37,7 +45,22 @@ async def invalid_request(request: Request, exc: RequestValidationError):
 
 @app.get("/health")
 def health():
+    """Is the process responding? If not, restart it."""
     return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    """Can it still mask? If not, stop sending it messages. The reply never says why."""
+    try:
+        for text, masked in READY_CHECKS.items():
+            texts, _ = app.state.redactor.redact(text, keep={"ready": set()})
+            if texts["ready"] != masked:
+                raise RuntimeError("sample not masked")
+    except Exception as exc:
+        log.error("not ready: %s", type(exc).__name__)
+        return JSONResponse({"status": "not ready"}, status_code=503)
+    return {"status": "ready"}
 
 
 @app.post("/redact")
