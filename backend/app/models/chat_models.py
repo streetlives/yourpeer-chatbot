@@ -72,3 +72,4 @@ class ChatResponse(BaseModel):
     result_count: int = 0
     relaxed_search: bool = False
     quick_replies: List[QuickReply] = []
+    handoff_offered: bool = False  # show the "ask a navigator to contact me" form

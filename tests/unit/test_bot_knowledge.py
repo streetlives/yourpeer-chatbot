@@ -355,7 +355,9 @@ class TestBotKnowledgeFreshness:
             "dob": "date of birth",
             "credit_card": "credit card",
             "url": "url",
-            "gender": "gender",
+            "ip_address": "ip address",
+            "id_number": "id number",
+            "account": "account",
         }
         missing_from_mapping = set(_PLACEHOLDERS.keys()) - set(friendly)
         assert not missing_from_mapping, (

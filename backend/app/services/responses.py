@@ -63,6 +63,15 @@ _ESCALATION_RESPONSE = (
     "anything else I can help with?"
 )
 
+_HANDOFF_RESPONSE = (
+    "A peer navigator can contact you. Fill in the short form below and they'll "
+    "reach out as soon as they can.\n\n"
+    "• You can also call 311 and ask for social services referrals\n\n"
+    "This isn't an emergency service. If you're in crisis:\n"
+    "• 988 Suicide & Crisis Lifeline — call or text 988\n"
+    "• Crisis Text Line — text HOME to 741741"
+)
+
 _FRUSTRATION_RESPONSE = (
     "I'm sorry this hasn't been what you needed. I understand how "
     "frustrating it can be when you've already tried places and they "
@@ -506,9 +515,11 @@ def _static_bot_answer(message: str) -> str:
             "improve the service, and an AI provider processes messages "
             "so I can understand them. I try to remove personal details "
             "first (phone number, name, SSN, email, address, date of "
-            "birth, credit card, URL, or gender-identity terms), but I "
-            "can miss some, so please share only what you need to. I'm "
-            "not connected to any government agency."
+            "birth, credit card, account or ID number, IP address, or URL), "
+            "but I can miss some, so please share only what you need to. I "
+            "don't remove details like gender or race, because they affect "
+            "which services fit you. I'm not connected to any government "
+            "agency."
         )
 
     # How does it work

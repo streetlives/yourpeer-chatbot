@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 import logging
 import uuid
 
@@ -9,7 +9,7 @@ from app.models.chat_models import ChatRequest, ChatResponse
 from app.services.chatbot import generate_reply
 from app.services.audit_log import log_feedback, log_location_feedback
 from app.services.session_token import generate_session_id, validate_session_id
-from app.services import idempotency
+from app.services import handoffs, idempotency
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,15 @@ class LocationFeedbackRequest(BaseModel):
     cleanliness: Optional[bool] = None
     queer_friendly: Optional[bool] = None
     comment: Optional[str] = Field(None, max_length=500)
+
+
+class HandoffRequest(BaseModel):
+    """Sent only when someone fills in the contact form and agrees to share it."""
+    session_id: str
+    consent: Literal[True]
+    contact: str = Field(..., min_length=5, max_length=120)
+    name: str = Field("", max_length=80)
+    share_background: bool = False
 
 
 @router.post("/", response_model=ChatResponse)
@@ -151,4 +160,16 @@ async def location_feedback(request: LocationFeedbackRequest):
         )
     except Exception:
         logger.exception("Failed to log location feedback")
+    return {"ok": True}
+
+
+@router.post("/handoff")
+def request_handoff(request: HandoffRequest):
+    if not handoffs.enabled():
+        raise HTTPException(status_code=404, detail="Handoffs are switched off")
+    if not validate_session_id(request.session_id):
+        raise HTTPException(status_code=403, detail="Invalid session token")
+    handoffs.create(
+        request.session_id, request.contact.strip(), request.name.strip(), request.share_background
+    )
     return {"ok": True}

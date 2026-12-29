@@ -77,6 +77,11 @@ Render automatically redeploys both services when you push to the branch configu
 | `SESSION_SECRET` | Production | Random string for HMAC-signing session tokens. Without this, session tokens are unsigned (fine for local dev, required for production) |
 | `ADMIN_API_KEY` | Production | Random string for admin API authentication. Without this, admin endpoints are open (fine for local dev, required for production) |
 | `CORS_ALLOWED_ORIGINS` | Production | Comma-separated list of allowed origins (e.g. `https://yourpeer-chatbot-gjn7.onrender.com`). Defaults to `http://localhost:3000,http://127.0.0.1:3000` for local dev |
+| `STAFF_ACCOUNTS` | No | JSON of named staff: `{"dana": {"role": "navigator", "password": "<hash>"}}`. Roles are `admin` and `navigator`. Create each hash with `python scripts/hash_staff_password.py`. Unset = shared password |
+| `RETENTION_DELETE_ENABLED` | No | `true` permanently erases expired chats, searches and AI records, including ones saved before the limits existed. Unset = expired records are hidden but stay in the database |
+| `REDACTOR_MODE` | No | `off` (default), `shadow` or `on`. See `docs/design/PII_REDACTION.md` |
+| `REDACTOR_URL` | No | Private URL of the redactor container. Required when `REDACTOR_MODE` is `shadow` or `on` |
+| `HANDOFF_ENABLED` | No | `true` offers the "contact me" form. Also needs `STAFF_ACCOUNTS` and `PILOT_DB_PATH` |
 | `PYTHON_VERSION` | No | Python version (e.g. `3.12.0`) — set automatically by `render.yaml`. Render uses its default if not set |
 
 #### Frontend service (`yourpeer-chatbot`)

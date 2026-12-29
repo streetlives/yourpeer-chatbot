@@ -12,12 +12,14 @@ import logging
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from app.dependencies import require_admin_key
+from app.dependencies import require_admin_key, require_staff
+from app.services import access_log, handoffs, persistence, staff
 from app.services.audit_log import (
     get_recent_events,
     get_conversation,
@@ -44,7 +46,8 @@ _background_tasks: set = set()
 router = APIRouter(
     prefix="/admin",
     tags=["admin"],
-    dependencies=[Depends(require_admin_key)],  # S1: all admin routes require auth
+    # Order matters: the key is checked before the person.
+    dependencies=[Depends(require_admin_key), Depends(require_staff)],
 )
 
 # Path to the eval/test directory. Configurable via EVAL_DIR env var;
@@ -69,6 +72,70 @@ def admin_root():
             "detail": "Admin UI is served by Next.js at http://localhost:3000/admin",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# STAFF
+# ---------------------------------------------------------------------------
+
+class LoginRequest(BaseModel):
+    username: str = Field("", max_length=100)
+    password: str = Field(..., max_length=500)
+
+
+def _who(name: str) -> dict:
+    return {
+        "name": name,
+        "role": staff.role_of(name) or "admin",
+        "handoffs_enabled": handoffs.enabled(),
+    }
+
+
+@router.post("/api/staff/login")
+def staff_login(body: LoginRequest):
+    name = staff.check_login(body.username, body.password)
+    if name is None:
+        raise HTTPException(status_code=401, detail="Wrong name or password")
+    return {**_who(name), "token": staff.make_token(name)}
+
+
+@router.get("/api/staff/me")
+def staff_me(request: Request):
+    return _who(request.state.staff)
+
+
+@router.get("/api/staff/access")
+def staff_access(limit: int = Query(200, ge=1, le=1000)):
+    """Who opened which chat records, newest first."""
+    return access_log.recent(limit)
+
+
+@router.get("/api/totals")
+def daily_totals():
+    """Daily search and AI-call counts kept after the individual records are erased."""
+    return persistence.load_daily_totals()
+
+
+# ---------------------------------------------------------------------------
+# HANDOFFS
+# ---------------------------------------------------------------------------
+
+@router.get("/api/handoffs")
+def list_handoffs(request: Request):
+    if not handoffs.enabled():
+        raise HTTPException(status_code=404, detail="Handoffs are switched off")
+    return handoffs.list_for(request.state.staff)
+
+
+@router.post("/api/handoffs/{handoff_id}/{action}")
+def change_handoff(handoff_id: str, action: Literal["claim", "release", "close"], request: Request):
+    if not handoffs.enabled():
+        raise HTTPException(status_code=404, detail="Handoffs are switched off")
+    change = {"claim": handoffs.claim, "release": handoffs.release, "close": handoffs.close}[action]
+    try:
+        return change(handoff_id, request.state.staff)
+    except handoffs.HandoffError:
+        raise HTTPException(status_code=409, detail="This request has changed. Refresh and try again.")
 
 
 # ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.types import ASGIApp
 
+from app.services import access_log, staff
 from app.services.rate_limiter import (
     check_rate_limit,
     CHAT_SESSION_LIMITS,
@@ -47,6 +48,33 @@ def require_admin_key(request: Request) -> None:
         status_code=401,
         detail="Missing or invalid admin API key",
     )
+
+
+_LOGIN_PATH = "/admin/api/staff/login"
+
+
+def require_staff(request: Request) -> str:
+    """Identify the signed-in staff member, check their role and record the visit.
+
+    Runs after require_admin_key. Without STAFF_ACCOUNTS, the key alone is enough and
+    everyone is recorded as the shared admin.
+    """
+    path = request.url.path.rstrip("/")
+    if path == _LOGIN_PATH:
+        return ""
+    token = request.headers.get("x-staff-token")
+    name = staff.read_token(token) if token else None
+    if name is None:
+        if token or staff.accounts():
+            raise HTTPException(status_code=401, detail="Please sign in again")
+        name = staff.SHARED_ADMIN
+    if staff.role_of(name) == "navigator" and not path.startswith(
+        ("/admin/api/handoffs", "/admin/api/staff/me")
+    ):
+        raise HTTPException(status_code=403, detail="Your account can only open handoffs")
+    access_log.record(name, request.method, path)
+    request.state.staff = name
+    return name
 
 
 # ---------------------------------------------------------------------------
@@ -113,7 +141,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.method == "POST":
             if path == "/chat":
                 return await self._check_chat(request, call_next)
-            elif path == "/chat/feedback":
+            elif path in ("/chat/feedback", "/chat/handoff"):
                 return await self._check_feedback(request, call_next)
 
         # --- Admin endpoints (all methods) ---

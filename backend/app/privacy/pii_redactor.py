@@ -1,13 +1,11 @@
 """
 PII Redactor — detects and redacts personally identifiable information.
 
-Six detection categories, run in fixed order (most specific first):
-  1. SSN       → [SSN]
-  2. Email     → [EMAIL]
-  3. Phone     → [PHONE]
-  4. DOB       → [DOB]
-  5. Address   → [ADDRESS]
-  6. Name      → [NAME]
+Masks SSNs, emails, card numbers, IP addresses, phone numbers, government IDs,
+account numbers, URLs, dates of birth, street addresses and names.
+
+Gender, trans or non-binary identity, sexual orientation, race and ethnicity are
+deliberately not masked: they decide which services someone can use.
 
 Design: regex-only, no heavy dependencies. Precision over recall —
 false positives are more disruptive than missed detections in a chatbot
@@ -135,6 +133,32 @@ _ADDR_PREP_RE = re.compile(
 )
 
 # ---------------------------------------------------------------------------
+# IP addresses, government IDs and account numbers
+# ---------------------------------------------------------------------------
+_OCTET = r'(?:25[0-5]|2[0-4]\d|1?\d?\d)'
+_IP_RE = re.compile(rf'(?<![\d.])(?:{_OCTET}\.){{3}}{_OCTET}(?!\.?\d)')
+
+
+def _number_after(cues, prefix='', other='(?!)'):
+    """A cue word, a short gap, then 6 or more digits (5 would match ZIP codes)."""
+    return re.compile(
+        rf'\b(?:{cues})\b[^\d\n]{{0,25}}?(?<![\w-])({other}|{prefix}\d(?:[ -]?\d){{5,18}}[a-z]?)(?![\w-]*\w)',
+        re.IGNORECASE,
+    )
+
+
+_ID_RE = _number_after(
+    r'passport|pasaporte|licen[sc]e|licencia|state id|idnyc|id|identificaci[oó]n'
+    r'|medicaid|medicare|snap|cin|case|caso|benefits?|green card|alien number|a-number'
+    r'|uscis|visa|itin|tax id',
+    prefix=r'[a-z]{0,3}-?',
+    other=r'[a-z]{2}\d{5}[a-z]',  # Medicaid ID
+)
+_ACCOUNT_RE = _number_after(
+    r'account|acct|routing|cuenta|(?<!food )bank|banco|debit|credit|card|tarjeta|ebt'
+)
+
+# ---------------------------------------------------------------------------
 # 6. Name — intro phrase + capitalized word(s)
 # ---------------------------------------------------------------------------
 _IM_BLOCKLIST = {
@@ -151,6 +175,18 @@ _IM_BLOCKLIST = {
     "manhattan", "brooklyn", "queens", "bronx", "harlem",
     "midtown", "downtown", "uptown",
     "interested", "calling", "wondering", "asking",
+    # Who someone is. "I'm Black" is not a name, and these are never masked.
+    "black", "white", "brown", "african", "asian", "american", "latina", "latino",
+    "latinx", "latine", "hispanic", "chicana", "chicano", "dominican", "puerto",
+    "mexican", "haitian", "jamaican", "caribbean", "native", "indigenous", "arab",
+    "muslim", "jewish", "chinese", "korean", "indian", "bangladeshi", "pakistani",
+    "nigerian", "ecuadorian", "colombian", "venezuelan", "honduran", "guatemalan",
+    "russian", "ukrainian", "immigrant", "undocumented",
+    "gay", "lesbian", "bisexual", "queer", "straight", "lgbt", "lgbtq", "trans",
+    "transgender", "transmasculine", "transfeminine", "non", "nonbinary", "enby",
+    "genderqueer", "genderfluid", "gender", "agender", "intersex", "mtf", "ftm",
+    "man", "woman", "male", "female",
+    "pregnant", "disabled", "deaf", "blind", "veteran",
 }
 
 _NAME_FULL_RE = re.compile(
@@ -202,25 +238,6 @@ def _overlaps(start, end, claimed):
     return False
 
 
-# ---------------------------------------------------------------------------
-# 8. Gender Identity — PII-adjacent for homeless/at-risk population
-# ---------------------------------------------------------------------------
-# Gender identity is sensitive for this population — outing someone or
-# storing their gender could be harmful. Redact self-identifying phrases
-# from stored transcripts. Only matches identity declarations, not
-# incidental uses (e.g., "the man at the counter" is not redacted).
-_GENDER_IDENTITY_RE = re.compile(
-    r'\b(?:'
-    r'(?:i[\'  ]?m|i am|as) (?:a )?'  # "I'm a", "I am", "as a"
-    r'(?:trans\s*(?:woman|man|gender|masculine|feminine)|'
-    r'non[\- ]?binary|enby|genderqueer|gender[\- ]?fluid|agender|'
-    r'lgbtq\+?|lgbt|queer|gay|lesbian|bisexual|'
-    r'mtf|ftm)'
-    r')\b',
-    re.IGNORECASE,
-)
-
-
 def detect_pii(text):
     """Detect PII in text. Returns list of Detection(pii_type, start, end)."""
     detections = []
@@ -248,12 +265,25 @@ def detect_pii(text):
                     detections.append(Detection("credit_card", m.start(), m.end()))
                     claimed.append((m.start(), m.end()))
 
+    # IP address (before phone)
+    for m in _IP_RE.finditer(text):
+        if not _overlaps(m.start(), m.end(), claimed):
+            detections.append(Detection("ip_address", m.start(), m.end()))
+            claimed.append((m.start(), m.end()))
+
     # 4. Phone
     for m in _PHONE_RE.finditer(text):
         digits = re.sub(r'\D', '', m.group())
         if len(digits) in (10, 11) and not _overlaps(m.start(), m.end(), claimed):
             detections.append(Detection("phone", m.start(), m.end()))
             claimed.append((m.start(), m.end()))
+
+    # Government IDs and account numbers, only after a cue word
+    for pii_type, pattern in (("account", _ACCOUNT_RE), ("id_number", _ID_RE)):
+        for m in pattern.finditer(text):
+            if not _overlaps(m.start(1), m.end(1), claimed):
+                detections.append(Detection(pii_type, m.start(1), m.end(1)))
+                claimed.append((m.start(1), m.end(1)))
 
     # 4b. URL
     for m in _URL_RE.finditer(text):
@@ -332,14 +362,6 @@ def detect_pii(text):
                 detections.append(Detection("name", s, e))
                 claimed.append((s, e))
 
-    # 8. Gender identity terms — PII-adjacent for this population.
-    # Redact self-identifying gender/LGBTQ phrases from stored transcripts.
-    for m in _GENDER_IDENTITY_RE.finditer(text):
-        s, e = m.start(), m.end()
-        if not _overlaps(s, e, claimed):
-            detections.append(Detection("gender", s, e))
-            claimed.append((s, e))
-
     return detections
 
 
@@ -352,7 +374,9 @@ _PLACEHOLDERS = {
     "dob": "[DOB]",
     "address": "[ADDRESS]",
     "name": "[NAME]",
-    "gender": "[GENDER]",
+    "ip_address": "[IP_ADDRESS]",
+    "id_number": "[ID_NUMBER]",
+    "account": "[ACCOUNT]",
 }
 
 

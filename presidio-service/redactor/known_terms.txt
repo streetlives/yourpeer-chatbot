@@ -1,0 +1,132 @@
+# Places and services that must never be masked as names. One per line.
+# The first block mirrors the chatbot's own lists.
+ali forney
+ali forney center
+astoria
+battery park
+bay ridge
+bed-stuy
+bedford-stuyvesant
+beth israel
+boom health
+boom! health
+bowery residents
+bowery residents' committee
+breaking ground
+bronx
+brooklyn
+brownsville
+bushwick
+cabrini immigrant
+cabrini immigrant services
+camba
+catholic charities
+catholic worker
+chelsea
+chinatown
+city harvest
+cobble hill
+corona
+covenant house
+crown heights
+department of homeless services
+dumbo
+dycd
+east harlem
+east new york
+east village
+elmhurst
+family justice center
+far rockaway
+financial district
+flatbush
+flushing
+food bank for new york
+food bank for new york city
+food bank nyc
+fordham
+fort greene
+goddard riverside
+gramercy
+grand central
+harlem
+hell's kitchen
+hells kitchen
+hunts point
+inwood
+jackson heights
+jamaica
+kips bay
+legal aid society
+little italy
+long island city
+lower east side
+make the road
+make the road new york
+manhattan
+midtown
+midtown east
+midtown west
+morrisania
+mott haven
+mount sinai
+mrny
+murray hill
+noho
+nolita
+park slope
+penn station
+port authority
+project renewal
+prospect heights
+queens
+realization center
+red hook
+ridgewood
+riseboro
+ryan health
+safe horizon
+salvation army
+soho
+south bronx
+staten island
+sunnyside
+sunset park
+the bronx
+the door
+the door a center
+times square
+tribeca
+unlocal
+upper east side
+upper west side
+urban pathways
+washington heights
+west village
+williamsburg
+women in need
+woodside
+ymca
+ywca
+
+# Extra services and places people mention
+american indian community house
+bellevue
+bellevue hospital
+bowery mission
+callen-lorde
+coalition for the homeless
+elmhurst hospital
+holy apostles
+housing works
+jacobi
+lincoln hospital
+marsha's house
+new alternatives
+rikers
+sakhi
+st. john's bread and life
+trinity place shelter
+violence intervention program
+womankind
+yourpeer

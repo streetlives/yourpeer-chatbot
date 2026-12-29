@@ -6,7 +6,7 @@ Covers:
   3. chatbot._build_confirmation_message() — LGBTQ-friendly label
   4. rag.query_services() — gender filter mapping (male/female pass through,
      transgender/nonbinary/lgbtq skip filter)
-  5. pii_redactor — gender identity redaction
+  5. pii_redactor — identity stays readable
 """
 
 import pytest
@@ -397,42 +397,20 @@ class TestLgbtqSortBoost:
 
 
 # ---------------------------------------------------------------------------
-# 5. PII redactor — gender identity terms
+# 5. PII redactor — identity stays readable
 # ---------------------------------------------------------------------------
 
-class TestGenderRedaction:
-
-    @pytest.fixture(autouse=True)
-    def _import(self):
-        from app.privacy.pii_redactor import redact_pii
-        self.redact = redact_pii
-
-    def test_redact_im_a_trans_man(self):
-        text = "I'm a trans man and I need shelter"
-        redacted, detections = self.redact(text)
-        gender_dets = [d for d in detections if d.pii_type == "gender"]
-        assert len(gender_dets) > 0
-        assert "trans man" not in redacted
-        assert "[GENDER]" in redacted
-
-    def test_redact_im_nonbinary(self):
-        text = "I am non-binary and need food"
-        redacted, detections = self.redact(text)
-        gender_dets = [d for d in detections if d.pii_type == "gender"]
-        assert len(gender_dets) > 0
-
-    def test_redact_im_queer(self):
-        text = "I'm queer, need a bed tonight"
-        redacted, detections = self.redact(text)
-        gender_dets = [d for d in detections if d.pii_type == "gender"]
-        assert len(gender_dets) > 0
-
-    def test_no_redact_plain_message(self):
-        text = "I need food in Brooklyn"
-        redacted, detections = self.redact(text)
-        gender_dets = [d for d in detections if d.pii_type == "gender"]
-        assert len(gender_dets) == 0
-        assert redacted == text
+@pytest.mark.parametrize("text", [
+    "I'm a trans man and I need shelter",
+    "I am non-binary and need food",
+    "I'm Queer, need a bed tonight",
+    "I'm Black and need a doctor",
+    "Im Latina",
+    "I am Transgender",
+])
+def test_identity_is_never_masked(text):
+    from app.privacy.pii_redactor import redact_pii
+    assert redact_pii(text) == (text, [])
 
 
 # ---------------------------------------------------------------------------

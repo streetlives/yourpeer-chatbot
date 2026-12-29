@@ -219,23 +219,23 @@ group("names — high-confidence introductions only", () => {
   );
 });
 
-group("gender identity (PII-adjacent for this population)", () => {
-  // From eval scenario natural_lgbtq_youth and Cornell sample queries
-  check("'I'm trans'", () =>
-    expectRedacted(
-      "I'm a trans woman looking for safe shelter",
-      "[GENDER] looking for safe shelter",
-    ),
-  );
-  check("'as a queer person'", () =>
-    expectRedacted("as a queer person I need a doctor", "[GENDER] person I need a doctor"),
-  );
-  check("'I am non-binary'", () =>
-    expectRedacted("I am non-binary, looking for housing", "[GENDER], looking for housing"),
-  );
-  check("not redacted — incidental third-person", () =>
-    expectUnchanged("the man at the counter was rude"),
-  );
+group("identity stays readable", () => {
+  for (const text of [
+    "I'm a trans woman looking for safe shelter",
+    "as a queer person I need a doctor",
+    "I'm Black and need housing",
+  ]) check(text, () => expectUnchanged(text));
+});
+
+group("IDs, accounts and IP addresses", () => {
+  check("passport", () =>
+    expectRedacted("my passport is C12345678", "my passport is [ID_NUMBER]"));
+  check("bank account", () =>
+    expectRedacted("bank account 12345678", "bank account [ACCOUNT]"));
+  check("IP address", () =>
+    expectRedacted("my IP is 192.168.10.24", "my IP is [IP_ADDRESS]"));
+  check("ZIP after 'food bank'", () => expectUnchanged("food bank near 10001"));
+  check("ZIP after 'SNAP'", () => expectUnchanged("SNAP office in 10453"));
 });
 
 group("multi-pattern messages — Cornell sample queries", () => {

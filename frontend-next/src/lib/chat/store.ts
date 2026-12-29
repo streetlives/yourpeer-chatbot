@@ -10,6 +10,7 @@ import type { ChatMessage, QuickReply } from "./types";
 import { clearQueue } from "./send-queue";
 import { clearPending, markResetEpoch } from "./pending-responses";
 import { clearCachedResults } from "./offline-cache";
+import { ACTIVE_CHAT_MINUTES } from "@/lib/retention";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -64,8 +65,8 @@ interface ChatStore {
 // Constants
 // ---------------------------------------------------------------------------
 
-/** Backend session TTL is 30 minutes — expire localStorage to match. */
-const SESSION_TTL_MS = 30 * 60 * 1000;
+/** Expire localStorage when the backend session expires. */
+const SESSION_TTL_MS = ACTIVE_CHAT_MINUTES * 60 * 1000;
 
 const WELCOME_MESSAGE =
   "Hi, welcome to YourPeer. I can help you find services like food, shelter, showers, and more in your area. You don't need to give your name. Streetlives staff may review chats to improve this service, so please share only what you need to. You can stop or start over anytime.\n\nWhat are you looking for today?";

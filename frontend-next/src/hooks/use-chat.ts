@@ -282,6 +282,7 @@ export function useChat() {
             text: data.response || "(No response text)",
             services: data.services,
             quick_replies: data.quick_replies,
+            handoff_offered: data.handoff_offered,
             showFeedback: (data.services?.length ?? 0) > 0,
           };
           addMessage(botMsg);
@@ -303,6 +304,7 @@ export function useChat() {
                 text: data.response || "(No response text)",
                 services: data.services,
                 quick_replies: data.quick_replies,
+                handoff_offered: data.handoff_offered,
                 showFeedback: (data.services?.length ?? 0) > 0,
               };
               addMessage(botMsg);
@@ -395,6 +397,7 @@ export function useChat() {
             text: data.response || "(No response text)",
             services: data.services,
             quick_replies: data.quick_replies,
+            handoff_offered: data.handoff_offered,
             showFeedback: (data.services?.length ?? 0) > 0,
           };
           addMessage(botMsg);
@@ -414,6 +417,7 @@ export function useChat() {
                 text: data.response || "(No response text)",
                 services: data.services,
                 quick_replies: data.quick_replies,
+                handoff_offered: data.handoff_offered,
                 showFeedback: (data.services?.length ?? 0) > 0,
               };
               addMessage(botMsg);
@@ -483,6 +487,7 @@ export function useChat() {
           text: data.response || "(No response text)",
           services: data.services,
           quick_replies: data.quick_replies,
+          handoff_offered: data.handoff_offered,
           showFeedback: (data.services?.length ?? 0) > 0,
         };
         addMessage(botMsg);
@@ -504,6 +509,7 @@ export function useChat() {
               text: data.response || "(No response text)",
               services: data.services,
               quick_replies: data.quick_replies,
+              handoff_offered: data.handoff_offered,
               showFeedback: (data.services?.length ?? 0) > 0,
             };
             addMessage(botMsg);
@@ -653,6 +659,7 @@ export function useChat() {
             text: data.response || "(No response text)",
             services: data.services,
             quick_replies: data.quick_replies,
+            handoff_offered: data.handoff_offered,
             showFeedback: (data.services?.length ?? 0) > 0,
           };
           addMessage(botMsg);
@@ -709,6 +716,7 @@ export function useChat() {
           text: data.response || "(No response text)",
           services: data.services,
           quick_replies: data.quick_replies,
+          handoff_offered: data.handoff_offered,
           showFeedback: (data.services?.length ?? 0) > 0,
         };
         addMessage(botMsg);
@@ -890,6 +898,7 @@ export function useChat() {
             text: data.response || "(No response text)",
             services: data.services,
             quick_replies: data.quick_replies,
+            handoff_offered: data.handoff_offered,
             showFeedback: (data.services?.length ?? 0) > 0,
           };
           addMessage(botMsg);

@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -103,7 +104,7 @@ class TestPersistenceEnabled:
         assert persistence.load_all_events() == []
 
     def test_persist_and_load_session(self):
-        persistence.persist_session("sess1", {"food": "yes"}, 1000.0)
+        persistence.persist_session("sess1", {"food": "yes"}, time.time())
         sessions = persistence.load_all_sessions()
         assert "sess1" in sessions
         slots, _ = sessions["sess1"]
@@ -122,8 +123,8 @@ class TestPersistenceEnabled:
 
     def test_session_upsert(self):
         """Saving the same session twice should update, not duplicate."""
-        persistence.persist_session("sess1", {"v": 1}, 1000.0)
-        persistence.persist_session("sess1", {"v": 2}, 2000.0)
+        persistence.persist_session("sess1", {"v": 1}, time.time())
+        persistence.persist_session("sess1", {"v": 2}, time.time())
         sessions = persistence.load_all_sessions()
         assert len(sessions) == 1
         assert sessions["sess1"][0]["v"] == 2
@@ -490,7 +491,7 @@ class TestLLMCallHydration:
         # through so no event also ends up persisted; we want a state
         # where llm_calls table has rows but events table is empty).
         persistence.persist_llm_call({
-            "timestamp": "2026-05-09T12:00:00+00:00",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "session_id": "isolated",
             "task": "slot_extraction",
             "model": "claude-haiku-4-5-20251001",

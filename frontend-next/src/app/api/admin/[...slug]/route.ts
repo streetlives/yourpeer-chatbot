@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getBackendUrl } from "@/lib/backend-url";
+import { ADMIN_COOKIE, staffHeaders } from "@/lib/admin/staff-session";
 
 /**
  * Catch-all proxy: /api/admin/stats → /admin/api/stats
@@ -18,6 +19,12 @@ import { getBackendUrl } from "@/lib/backend-url";
  * eval report uploads (projected to 3-4 MB at 1000 scenarios).
  */
 async function proxyToBackend(req: NextRequest, slug: string[]) {
+  // The backend checks the token. Without this, the key added below would let anyone in.
+  const token = req.cookies.get(ADMIN_COOKIE)?.value;
+  if (process.env.ADMIN_API_KEY && !token) {
+    return NextResponse.json({ detail: "Please sign in" }, { status: 401 });
+  }
+
   const path = slug.join("/");
 
   // Resolve backend URL before the try/catch so a missing
@@ -27,13 +34,19 @@ async function proxyToBackend(req: NextRequest, slug: string[]) {
   const backendUrl = getBackendUrl();
   const url = new URL(`${backendUrl}/admin/api/${path}`);
 
+  // Sign-in goes through /api/admin/auth, which limits guessing.
+  const target = decodeURIComponent(url.pathname);
+  if (!target.startsWith("/admin/api/") || target.startsWith("/admin/api/staff/login")) {
+    return NextResponse.json({ detail: "Not found" }, { status: 404 });
+  }
+
   // Forward query params
   req.nextUrl.searchParams.forEach((value, key) => {
     url.searchParams.set(key, value);
   });
 
   try {
-    const headers: Record<string, string> = {};
+    const headers = staffHeaders(token);
 
     // Preserve content-type from the original request
     const contentType = req.headers.get("content-type");
@@ -41,12 +54,6 @@ async function proxyToBackend(req: NextRequest, slug: string[]) {
       headers["Content-Type"] = contentType;
     } else {
       headers["Content-Type"] = "application/json";
-    }
-
-    // Forward admin API key — prefer server-side env var (not exposed to browser)
-    const adminKey = process.env.ADMIN_API_KEY;
-    if (adminKey) {
-      headers["Authorization"] = `Bearer ${adminKey}`;
     }
 
     const fetchOpts: RequestInit = {

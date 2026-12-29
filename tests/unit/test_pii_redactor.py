@@ -383,3 +383,24 @@ class TestExpandedNames:
         _, dets = redact_pii(text)
         assert not any(d.pii_type == "name" for d in dets), \
             f"'{text}' should NOT detect a name"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("my passport is C12345678", "my passport is [ID_NUMBER]"),
+    ("Medicaid number AB12345C thanks", "Medicaid number [ID_NUMBER] thanks"),
+    ("bank account 12345678", "bank account [ACCOUNT]"),
+    ("my IP is 192.168.10.24", "my IP is [IP_ADDRESS]"),
+])
+def test_ids_accounts_and_ip_addresses_are_masked(text, expected):
+    assert redact_pii(text)[0] == expected
+
+
+@pytest.mark.parametrize("text", [
+    "food bank near 10001",
+    "SNAP office in 10453",
+    "case manager in 11201",
+    "I'm 24 and have 3 kids",
+    "version 1.2.3",
+])
+def test_zip_codes_and_ordinary_numbers_stay_readable(text):
+    assert redact_pii(text) == (text, [])

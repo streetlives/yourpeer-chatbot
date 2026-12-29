@@ -22,7 +22,9 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from app.privacy import retention
 from app.privacy.pii_redactor import redact_pii
+from app.privacy.redaction_service import mask_for_storage
 from app.services import persistence
 
 logger = logging.getLogger(__name__)
@@ -57,7 +59,7 @@ def _clean_slots(slots: Optional[dict]) -> dict:
     if not slots:
         return {}
     return {
-        k: v for k, v in slots.items()
+        k: _redact_text(v) for k, v in slots.items()
         if v is not None and not k.startswith("_") and k != "transcript"
     }
 
@@ -71,6 +73,50 @@ def _redact_text(value):
     if isinstance(value, list):
         return [_redact_text(v) for v in value]
     return value
+
+
+def _prune() -> None:
+    """Drop expired records so nothing past its limit is shown. MUST hold _lock."""
+    crisis_chats = {
+        e.get("session_id") for e in _events
+        if e.get("type") == "crisis_detected" and e.get("session_id")
+    }
+    now = datetime.now(timezone.utc)
+
+    def current(event):
+        days = retention.days_for(event.get("type"), event.get("session_id") in crisis_chats)
+        return not retention.is_expired(event.get("timestamp"), days, now)
+
+    def keep(event):
+        if current(event):
+            return event
+        if event.get("type") == "location_feedback":
+            # The yes/no ratings describe a place, not a person. Keep those alone.
+            return {**event, "comment": None, "session_id": ""}
+        return None
+
+    for log in (_events, _query_log):
+        kept = [k for e in log if (k := keep(e)) is not None]
+        log.clear()
+        log.extend(kept)
+    for session_id in list(_conversations):
+        kept = [e for e in _conversations[session_id] if current(e)]
+        if kept:
+            _conversations[session_id] = kept
+        else:
+            del _conversations[session_id]
+    kept = [
+        c for c in _llm_calls
+        if not retention.is_expired(c.get("timestamp"), retention.AI_CALL_DAYS, now)
+    ]
+    if len(kept) != len(_llm_calls):
+        _llm_calls.clear()
+        _llm_calls.extend(kept)
+
+
+def purge_expired() -> None:
+    with _lock:
+        _prune()
 
 
 def _extract_qr_labels(quick_replies: Optional[list]) -> list:
@@ -111,7 +157,7 @@ def log_conversation_turn(
         "type": "conversation_turn",
         "timestamp": _now_iso(),
         "session_id": session_id,
-        "user_message": user_message_redacted,
+        "user_message": mask_for_storage(user_message_redacted),
         "bot_response": bot_response,
         "slots": _clean_slots(slots),
         "category": category,
@@ -138,7 +184,7 @@ def log_query_execution(
     relaxed=False, execution_ms=0, freshness=None, request_id=None,
     proximity_timeout=False, **kwargs,
 ):
-    clean_params = dict(params or {})
+    clean_params = _redact_text(dict(params or {}))
     # Exact coordinates can locate a person; the log keeps only named areas.
     for key in ("max_results", "lat", "lon", "radius_meters"):
         clean_params.pop(key, None)
@@ -171,7 +217,7 @@ def log_crisis_detected(
         "timestamp": _now_iso(),
         "session_id": session_id,
         "crisis_category": crisis_category,
-        "user_message": user_message_redacted,
+        "user_message": mask_for_storage(user_message_redacted),
         "request_id": request_id,
     }
     with _lock:
@@ -198,7 +244,7 @@ def log_feedback(session_id="", rating="", comment=None, context=None, **kwargs)
         "timestamp": _now_iso(),
         "session_id": session_id,
         "rating": rating,
-        "comment": _redact_text(comment),
+        "comment": mask_for_storage(comment),
     }
     if context:
         event["context"] = _redact_text(context)
@@ -227,7 +273,7 @@ def log_location_feedback(
                 "queer_friendly": queer_friendly,
             }.items() if v is not None
         },
-        "comment": _redact_text(comment),
+        "comment": mask_for_storage(comment),
     }
     with _lock:
         _events.append(event)
@@ -306,6 +352,7 @@ def get_recent_events(limit=100, event_type=None, n=None, **kwargs):
     if n is not None:
         limit = n
     with _lock:
+        _prune()
         if event_type:
             filtered = [e for e in _events if e.get("type") == event_type]
             return list(filtered[-limit:])
@@ -314,11 +361,13 @@ def get_recent_events(limit=100, event_type=None, n=None, **kwargs):
 
 def get_conversation(session_id: str) -> list:
     with _lock:
+        _prune()
         return list(_conversations.get(session_id, []))
 
 
 def get_conversations_summary(limit=50) -> list:
     with _lock:
+        _prune()
         summaries = []
         for session_id in reversed(_conversations):
             events = _conversations[session_id]
@@ -363,11 +412,13 @@ def get_conversations_summary(limit=50) -> list:
 
 def get_query_log(limit=100) -> list:
     with _lock:
+        _prune()
         return list(list(_query_log)[-limit:])
 
 
 def get_stats() -> dict:
     with _lock:
+        _prune()
         all_events = list(_events)
 
     turns = [e for e in all_events if e.get("type") == "conversation_turn"]
@@ -1524,6 +1575,7 @@ def _compute_llm_metrics() -> dict:
     doc estimates 36,000 sessions/month at scale.
     """
     with _lock:
+        _prune()
         calls = list(_llm_calls)
 
     if not calls:
@@ -1690,6 +1742,8 @@ def hydrate_from_db() -> int:
         with _lock:
             for call in llm_calls:
                 _llm_calls.append(call)
+
+    purge_expired()
 
     logger.info(
         f"Hydrated audit log from SQLite: {len(events)} events, "

@@ -20,7 +20,6 @@ from app.services.audit_log import log_crisis_detected
 from app.services.confirmation import _confirmation_quick_replies
 from app.services.phrase_lists import _SERVICE_LABELS
 from app.services.responses import (
-    _ESCALATION_RESPONSE,
     _FRUSTRATION_RESPONSE,
     _pick_emotional_response,
 )
@@ -31,7 +30,7 @@ from app.services.slot_extraction_regex import (
     merge_slots,
 )
 
-from ..context import MessageContext, _empty_reply
+from ..context import MessageContext, _empty_reply, _escalation_reply
 from ..logging import _log_turn
 
 
@@ -115,8 +114,8 @@ def _handle_escalation(ctx: MessageContext):
         ctx.existing.pop("_pending_confirmation", None)
     ctx.existing["_last_action"] = "escalation"
     save_session_slots(ctx.session_id, ctx.existing)
-    result = _empty_reply(
-        ctx.session_id, _ESCALATION_RESPONSE, ctx.existing,
+    result = _escalation_reply(
+        ctx.session_id, ctx.existing,
         quick_replies=[
             {"label": "🔍 New search", "value": "Start over"},
             {"label": "👤 Talk to a person", "value": "Connect with person"},

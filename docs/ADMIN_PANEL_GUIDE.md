@@ -40,10 +40,19 @@ lives in `src/app/admin/page.tsx` — a one-line `redirect()` call from
 `next/navigation` that short-circuits the response before any HTML
 is sent, so the browser lands on `/admin/overview` directly.
 
-**Sign in.** Single password, set server-side as the `ADMIN_API_KEY`
-environment variable on the backend. Enter it on the login form; on
-success a session cookie is set and you're redirected into the
-console.
+**Sign in.** Each person has a name and password from `STAFF_ACCOUNTS`
+(see [DEPLOY.md](DEPLOY.md)). Sign-in lasts 8 hours. Changing or
+removing someone's password ends their session. Until `STAFF_ACCOUNTS`
+is set, leave the name blank and use `ADMIN_API_KEY` as the shared
+password; everyone is then recorded as `shared-admin`.
+
+**Roles.** `admin` opens every page. `navigator` opens Handoffs only.
+
+**Handoffs.** Appears when `HANDOFF_ENABLED` is on. Waiting requests show
+the need, area, age and gender. Take a request to see the person's
+contact details. Closing it deletes them.
+
+**Staff Access.** Shows who opened chat records or handled requests.
 
 **Brute-force protection.** Failed login attempts are rate-limited to
 5 per IP per 15 minutes. Successful logins don't consume quota.
@@ -68,7 +77,7 @@ in either surface persists across both.
 ## Layout and navigation
 
 The console is a Next.js App Router layout: a fixed header with the
-product name and account controls, a 7-tab nav strip, and the active
+product name and account controls, a nav strip (Staff Access and, when enabled, Handoffs follow the 7 main tabs), and the active
 tab's content below. The 7 tabs in order
 (`src/components/admin/admin-nav.tsx`):
 
@@ -601,7 +610,9 @@ cost calculator's traffic projections.
   and session store live in memory and reset on each backend deploy.
   Set `PILOT_DB_PATH=data/pilot.db` to persist across deploys for
   pilot testing
-- **Admin endpoints require the API key.** Every `/admin/api/*`
+- **Records expire.** Chats, searches and feedback comments disappear after
+  14 days. See [design/DATA_RETENTION.md](design/DATA_RETENTION.md)
+- **Admin endpoints require the API key and a signed-in person.** Every `/admin/api/*`
   endpoint requires `Authorization: Bearer <ADMIN_API_KEY>` when the
   key is configured. The Next.js proxy at `/api/admin/[...slug]`
   forwards the same env-var as the Bearer token so admin pages never

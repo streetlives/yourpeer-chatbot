@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!constraints.txt
+!redactor
+**/__pycache__

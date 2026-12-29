@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 
+from app.services import handoffs
+from app.services.responses import _ESCALATION_RESPONSE, _HANDOFF_RESPONSE
+
 logger = logging.getLogger(__name__)
 
 
@@ -222,6 +225,16 @@ def _count_unique_locations(services: list[dict]) -> int:
     return len(seen)
 
 
+def _escalation_reply(session_id: str, slots: dict, quick_replies: list) -> dict:
+    """Offer a person: the contact form when handoffs are on, contact info otherwise."""
+    offered = handoffs.enabled()
+    text = _HANDOFF_RESPONSE if offered else _ESCALATION_RESPONSE
+    return {
+        **_empty_reply(session_id, text, slots, quick_replies=quick_replies),
+        "handoff_offered": offered,
+    }
+
+
 def _empty_reply(
     session_id: str,
     response: str,
@@ -238,4 +251,5 @@ def _empty_reply(
         "result_count": 0,
         "relaxed_search": False,
         "quick_replies": quick_replies or [],
+        "handoff_offered": False,
     }

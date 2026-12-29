@@ -178,11 +178,13 @@ TOPICS = {
             "improve the service, and an AI provider processes messages "
             "so I can understand them. I try to remove personal details "
             "first (phone number, name, SSN, email, address, date of "
-            "birth, credit card, URL, or gender-identity terms), but I "
-            "can miss some, so please share only what you need to. I'm "
-            "not connected to any government agency."
+            "birth, credit card, account or ID number, IP address, or URL), "
+            "but I can miss some, so please share only what you need to. I "
+            "don't remove details like gender or race, because they affect "
+            "which services fit you. I'm not connected to any government "
+            "agency."
         ),
-        "summary": "Staff can review chats; best-effort redaction of 9 PII types",
+        "summary": "Staff can review chats; best-effort redaction of 11 PII types",
         "source": "pii_redactor.py → _PLACEHOLDERS",
     },
 

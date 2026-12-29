@@ -209,7 +209,7 @@ These terms appear throughout the codebase and documentation. If you're not fami
 
 **Relaxed query** — when a strict database query returns zero results, the system automatically loosens the filters (drops age/gender requirements, widens the geographic area) and tries again. The user sees "(I broadened the search a bit)" when this happens.
 
-**PII** — personally identifiable information. Phone numbers, SSNs, names, emails, addresses, dates of birth, gender-identity terms. The system detects and redacts these from stored transcripts. The user's message is processed with the original text (so "Call me at 212-555-1234" correctly extracts the phone number), but only the redacted version ("[PHONE]") is saved. When sensitive PII like an SSN is detected, the bot warns the user proactively rather than silently storing.
+**PII** — personally identifiable information. Phone numbers, SSNs, names, emails, addresses, dates of birth, ID and account numbers. The system detects and redacts these from stored transcripts. The user's message is processed with the original text (so "Call me at 212-555-1234" correctly extracts the phone number), but only the redacted version ("[PHONE]") is saved. When sensitive PII like an SSN is detected, the bot warns the user proactively rather than silently storing.
 
 **Crisis step-down** — when the bot detects a crisis (e.g., domestic violence) alongside a service request (e.g., shelter), it shows crisis resources (hotlines) AND offers to search for the service. "Step-down" means transitioning from crisis response back to the normal service flow without losing the user's original request.
 
@@ -438,7 +438,7 @@ These modules sit alongside the `chatbot/` package:
 
 ### `privacy/` — PII handling
 
-**`pii_redactor.py`** — regex-based detection and redaction of phone numbers, SSNs, names, emails, dates of birth, addresses, and gender-identity terms. Applied to every message before it's stored. Also surfaces user-facing warnings when sensitive PII is detected — SSNs get a strong "please don't share this" message; phone numbers get a lighter heads-up.
+**`pii_redactor.py`** — regex-based detection and redaction of phone numbers, SSNs, names, emails, dates of birth, addresses, IDs and account numbers. Applied to every message before it's stored. Also surfaces user-facing warnings when sensitive PII is detected — SSNs get a strong "please don't share this" message; phone numbers get a lighter heads-up.
 
 ### `main.py` — the FastAPI entry point
 

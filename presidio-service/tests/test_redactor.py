@@ -1,0 +1,71 @@
+import logging
+
+import pytest
+from fastapi.testclient import TestClient
+
+from redactor import main
+from tests.report import check, load
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(main.app) as c:
+        yield c
+
+
+@pytest.mark.parametrize("case", load(), ids=lambda c: c["text"][:40])
+def test_synthetic_case(client, case):
+    redacted = client.post("/redact", json={"text": case["text"]}).json()["text"]
+    assert check(case, redacted) == ([], [])
+
+
+@pytest.mark.parametrize("text,label", [
+    ("ssn 219-09-9999", "SSN"),
+    ("passport 512345678", "ID_NUMBER"),
+    ("routing 021000021", "ACCOUNT"),
+    ("card 4111 1111 1111 1111", "CREDIT_CARD"),
+    ("call 212-555-0147", "PHONE"),
+    ("a@example.com", "EMAIL"),
+    ("ip 192.168.1.20", "IP_ADDRESS"),
+    ("https://example.com/me", "URL"),
+    ("born 04/12/2001", "DOB"),
+    ("at 482 Maple Street", "ADDRESS"),
+    ("my name is Maria", "NAME"),
+])
+def test_label_and_position(client, text, label):
+    body = client.post("/redact", json={"text": text}).json()
+    assert [d["type"] for d in body["detections"]] == [label]
+    d = body["detections"][0]
+    assert body["text"] == f"{text[:d['start']]}[{label}]{text[d['end']:]}"
+
+
+def test_redaction_makes_no_network_calls(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr("socket.getaddrinfo", lambda *a, **k: calls.append(a) or [])
+    for case in load():
+        main.app.state.redactor.redact(case["text"])
+    assert calls == []
+
+
+def test_message_is_not_logged(client, caplog):
+    with caplog.at_level(logging.DEBUG):
+        client.post("/redact", json={"text": "zebra, my ssn is 219-09-9999"})
+    assert "'SSN': 1" in caplog.text
+    assert "zebra" not in caplog.text and "219-09" not in caplog.text
+
+
+@pytest.mark.parametrize("body", [{"text": "zebra" * 1001}, {"txt": "zebra"}, {"text": ["zebra"]}])
+def test_invalid_request_does_not_echo_message(client, body):
+    reply = client.post("/redact", json=body)
+    assert reply.status_code == 422
+    assert "zebra" not in reply.text
+
+
+def test_failure_does_not_expose_message(client, caplog, monkeypatch):
+    def boom(text):
+        raise ValueError(text)
+
+    monkeypatch.setattr(main.app.state.redactor, "redact", boom)
+    reply = client.post("/redact", json={"text": "zebra"})
+    assert reply.status_code == 500
+    assert "zebra" not in reply.text + caplog.text

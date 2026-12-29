@@ -13,6 +13,7 @@ interface LoginFormProps {
 }
 
 export function LoginForm({ onSuccess }: LoginFormProps) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -26,14 +27,14 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       const res = await fetch("/api/admin/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ username, password }),
       });
 
       if (res.ok) {
         onSuccess();
       } else {
         const data = await res.json().catch(() => null);
-        setError(data?.error || "Invalid password");
+        setError(data?.error || "Wrong name or password");
         setPassword("");
       }
     } catch {
@@ -60,17 +61,31 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
 
           <form onSubmit={handleSubmit}>
             <label
+              htmlFor="admin-username"
+              className="block text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-1.5"
+            >
+              Name (leave blank for the shared password)
+            </label>
+            <input
+              id="admin-username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoFocus
+              autoComplete="username"
+              className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-300/50 focus:border-amber-400 mb-4"
+            />
+
+            <label
               htmlFor="admin-password"
               className="block text-sm font-medium text-neutral-600 dark:text-neutral-300 mb-1.5"
             >
-              Admin password
+              Password
             </label>
             <input
               id="admin-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              autoFocus
               autoComplete="current-password"
               className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-300/50 focus:border-amber-400"
               placeholder="Enter password"

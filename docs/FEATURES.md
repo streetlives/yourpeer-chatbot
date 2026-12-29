@@ -139,8 +139,9 @@ See [CRISIS_DETECTION.md](design/CRISIS_DETECTION.md) for architecture, phrase l
 
 ## Privacy & Safety
 
-- **PII redaction** — names, phone numbers, SSNs, emails, addresses, and gender identity terms are scrubbed from stored transcripts before storage
+- **PII redaction** — names, phone numbers, SSNs, emails, addresses, ID and account numbers are scrubbed from stored transcripts before storage
 - **PII safety warnings** — when a user shares sensitive PII, a warning is prepended to the bot's response. SSN triggers a strong warning ("For your safety, please don't share your Social Security number — I can't store it securely. I've removed it from our conversation."). Phone numbers trigger a lighter heads-up ("Just a heads up — I've removed your phone number from our conversation for your privacy."). Warnings are combined seamlessly with service flow (PII warning + confirmation in same response)
+- **Expiry** — saved chats, searches and comments disappear after 14 days (see `docs/design/DATA_RETENTION.md`)
 - **No session linkage** — sessions use anonymous `conversation_id` values with ephemeral keys; no cookies or device IDs beyond necessary rate limiting
 - **Anonymized audit log** — every conversation turn, database query, crisis detection, and session reset is recorded in a thread-safe in-memory ring buffer (capped at 2,000 events). No PII is stored
 - **Local storage caveat** — chat history is persisted in the browser's `localStorage` to survive page refreshes. This includes the user's raw messages (PII redaction only happens server-side). Data auto-expires after 30 minutes of inactivity and is cleared immediately when the user taps "start over." On shared or public devices, stored data is theoretically accessible via browser developer tools until it expires
@@ -152,6 +153,7 @@ See [CRISIS_DETECTION.md](design/CRISIS_DETECTION.md) for architecture, phrase l
 - **CORS allowlist** — only configured origins can make cross-origin requests; controlled via `CORS_ALLOWED_ORIGINS` env var
 - **CSRF middleware** — validates `Origin` and `Referer` headers on state-changing requests from browsers
 - **HMAC-signed session tokens** — session IDs are signed with `SESSION_SECRET` so clients cannot forge or tamper with them
+- **Named staff sign-in** — each person signs in with their own account and role; the console records who opened which chat
 - **Admin API key auth** — all `/admin/api/*` endpoints require `Authorization: Bearer <ADMIN_API_KEY>` when the key is configured; open in dev mode when unset
 - **Admin login brute force protection** — failed login attempts are rate-limited to 5 per IP per 15 minutes; successful logins don't consume quota
 - **CSP headers** — Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Strict-Transport-Security, and Permissions-Policy headers set via Next.js config
