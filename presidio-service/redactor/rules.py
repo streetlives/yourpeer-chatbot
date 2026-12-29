@@ -1,7 +1,8 @@
-"""Fixed-format rules for English and Spanish chat messages.
+"""Extra rules for English and Spanish, for details Presidio's own detectors miss.
 
+Examples are street addresses, birth dates, Medicaid IDs, EBT cards and numbers that only
+a nearby word gives away. Some overlap with Presidio on purpose, as a second check.
 Each rule masks only its match, so cues such as "passport" stay readable.
-Presidio's US ID rules are English-only and score low, so these replace them.
 """
 
 import regex
@@ -85,6 +86,9 @@ RULES = [(label, regex.compile(p, F)) for label, p in [
     ("NAME", rf"(?<=\b(?:call me|this is|they call me|i am called|d[ií]ganme|soy)\s){_NAME_CAP}"),
     ("NAME", rf"(?<=\b(?:thanks|thank you|gracias|sincerely|regards),?\s){_NAME_CAP}(?=[.!\s]*$)"),
 ]]
+
+# Rules that need a word such as "account" or "social" before the number.
+CUED = [r for r in RULES if r[0] in ("SSN", "ACCOUNT", "ID_NUMBER") and "(?<=" in r[1].pattern]
 
 # These describe who someone is. They match people to services, so they are never masked.
 IDENTITY = regex.compile(

@@ -7,7 +7,7 @@ the rest of the chatbot package. Any exception here is caught and logged
 
 import logging
 
-from app.privacy.pii_redactor import redact_pii
+from app.privacy.redaction_service import mask_reply_for_storage
 from app.services.audit_log import log_conversation_turn
 
 
@@ -43,11 +43,10 @@ def _log_turn(
     feed clean for old data while the field rolls out.
     """
     try:
-        bot_response_redacted, _ = redact_pii(result.get("response", ""))
         log_conversation_turn(
             session_id=session_id,
             user_message_redacted=user_msg,
-            bot_response=bot_response_redacted,
+            bot_response=mask_reply_for_storage(result.get("response", "")),
             slots=result.get("slots", {}),
             category=category,
             services_count=result.get("result_count", 0),

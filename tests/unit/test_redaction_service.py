@@ -61,11 +61,12 @@ def test_on_uses_the_container_and_keeps_the_phone_warning(container):
     assert {d.pii_type for d in found} == {"name", "phone"}
 
 
-def test_on_still_applies_built_in_rules_to_what_the_container_misses(container):
+def test_on_leaves_masking_to_the_container(container):
+    """The built-in rules are only a backup, so the container's answer stands."""
     container.reply = staticmethod(
         lambda request: httpx.Response(200, json={"text": TEXT, "detections": []})
     )
-    assert rs.redact(TEXT)[0] == "maria here, call [PHONE]"
+    assert rs.redact(TEXT) == (TEXT, [])
 
 
 def test_shadow_changes_nothing_and_logs_only_types(container, monkeypatch, caplog):
@@ -171,7 +172,7 @@ def test_crisis_help_does_not_wait_and_the_saved_copy_is_masked_later(stuck, mon
     assert {e["type"] for e in saved} == {"crisis_detected", "conversation_turn"}
     assert {e["user_message"] for e in saved} == {"[NAME] here, call [PHONE]"}
     assert "maria" not in recorded and rs.NOT_SAVED not in recorded
-    assert stuck.calls == 1
+    assert stuck.calls == 2  # the message once, and the bot's reply
 
 
 def test_crisis_message_is_withheld_if_masking_fails(container):
@@ -195,3 +196,19 @@ def test_the_first_crisis_check_never_sends_the_raw_message_to_the_ai(monkeypatc
     generate_reply("call me at 212-555-0147 about something", session_id="raw-1")
     assert seen
     assert all(skip_llm for text, skip_llm in seen if "0147" in text)
+
+
+def test_the_saved_bot_reply_is_masked_by_the_container(container, monkeypatch):
+    saved = []
+    monkeypatch.setattr(audit_log.persistence, "persist_event", lambda e: saved.append(dict(e)))
+    generate_reply("hello", session_id="reply-1")
+    finish_background_work()
+    audit_log.clear_audit_log()
+    assert [e["bot_response"] for e in saved] == ["[NAME] here, call [PHONE]"]
+
+
+def test_a_refused_message_is_not_saved_but_the_container_stays_in_use(container):
+    container.reply = staticmethod(lambda request: httpx.Response(422, json={}))
+    assert rs.mask_for_storage(TEXT) == rs.NOT_SAVED
+    assert rs.mask_for_storage(TEXT) == rs.NOT_SAVED
+    assert container.calls == 2

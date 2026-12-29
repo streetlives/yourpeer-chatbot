@@ -3,10 +3,10 @@
 REDACTOR_MODE:
   off     built-in rules only (default)
   shadow  built-in rules decide; the container's differences are counted in the background
-  on      the container decides, then the built-in rules check its output
+  on      the container decides; the built-in rules are used only if it fails
 
-If the container fails, the built-in rules still apply and the message is not saved,
-because it may contain details those rules miss.
+If the container fails, the message is not saved, because it may contain details the
+built-in rules miss.
 """
 
 import logging
@@ -69,6 +69,9 @@ def _call_container(text: str, background: bool = False):
         # httpx limits each step separately; this limits the whole call.
         return _pool.submit(_fetch, text).result(timeout=TIMEOUT_SECONDS)
     except Exception as exc:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 422:
+            logger.warning("Redactor refused a message, probably for its length")
+            return None  # the container itself is fine
         # Only the error type: the message or URL could carry chat text.
         logger.error("Redactor unavailable: %s", type(exc).__name__)
         _skip_until = time.monotonic() + RETRY_AFTER_SECONDS
@@ -80,9 +83,7 @@ def _redact_on(text: str, background: bool = False):
     result = _call_container(text, background)
     if result is None:
         return *redact_pii(text), False
-    container_text, found = result
-    final, missed = redact_pii(container_text)
-    return final, found + missed, True
+    return *result, True
 
 
 def _text_to_save(text: str, background: bool = False) -> str:
@@ -136,3 +137,10 @@ def mask_for_storage(text) -> "str | Future | None":
     if current is not None and current[0] == text:
         return current[1]
     return _text_to_save(text)
+
+
+def mask_reply_for_storage(text: str) -> "str | Future":
+    """Mask the bot's reply before it is saved. Never delays the reply itself."""
+    if not text or mode() != "on":
+        return redact_pii(text)[0]
+    return _pool.submit(_text_to_save, text, True)

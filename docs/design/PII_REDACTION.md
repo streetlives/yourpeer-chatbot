@@ -194,24 +194,24 @@ The `_` prefix convention is enforced by audit log serialization — fields star
 
 ## Redactor Container
 
-`presidio-service/` runs Microsoft Presidio with extra rules for English and Spanish. `REDACTOR_MODE` controls it:
+`presidio-service/` runs Microsoft Presidio. Presidio's own detectors come first, and extra rules cover what they miss, such as street addresses, birth dates and Medicaid IDs in English and Spanish. `REDACTOR_MODE` controls it:
 
 | Mode | What decides | Use it for |
 |---|---|---|
 | `off` (default) | Built-in rules | Today's behavior |
 | `shadow` | Built-in rules. Differences are checked in the background and logged as types and counts only | Comparing before the switch |
-| `on` | The container, then the built-in rules check its output | After the comparison looks good |
+| `on` | The container. Built-in rules are used only if it fails | After the comparison looks good |
 
 In `shadow` and `on`, message text is sent to the container at `REDACTOR_URL`. It has no login, so keep it on a private network.
 
-If the container fails or takes over 0.5 seconds in total, the chat continues with the built-in rules, the message and any comment are saved as "[message not saved: masking was unavailable]", and the container is not tried again for 30 seconds. Each message is masked once. Replies slower than 0.25 seconds are logged as a warning.
+If the container fails or takes over 0.5 seconds in total, the chat continues with the built-in rules, the message and any comment are saved as "[message not saved: masking was unavailable]", and the container is not tried again for 30 seconds. Records are never revisited when the container recovers. Each message is masked once. The bot's reply is masked in the background before it is saved. Replies slower than 0.25 seconds are logged as a warning.
 
 Crisis phrases are checked before the container is called, so help is never delayed by it. The container then masks the saved copy in the background. Less obvious crisis messages are read by the AI, which needs masked text, so they can wait up to 0.5 seconds.
 
 ## Other Saved Text
 
 - **Feedback:** comments and context are redacted in `audit_log.py` before they are stored.
-- **Slots and searches:** location and other values are redacted.
+- **Slots and searches:** location and other values are redacted with the built-in rules in every mode. They are short extracted values, not messages.
 - **Query log:** exact coordinates and search radius are dropped. The named area is kept.
 - **Server logs:** classifier logs record the outcome, not the message text.
 

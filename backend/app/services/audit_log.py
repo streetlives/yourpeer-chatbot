@@ -21,6 +21,7 @@ from concurrent.futures import Future
 from contextvars import ContextVar
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Optional
 
 from app.privacy import retention
@@ -66,24 +67,30 @@ def _clean_slots(slots: Optional[dict]) -> dict:
 
 
 def _record_message(event: dict) -> None:
-    """Record an event, finishing in the background if its message is still being masked."""
-    pending = event["user_message"] if isinstance(event["user_message"], Future) else None
-    if pending is not None:
-        event["user_message"] = NOT_SAVED  # shown until masking finishes
+    """Record an event, finishing in the background if any text is still being masked."""
+    pending = {k: v for k, v in event.items() if isinstance(v, Future)}
+    for key in pending:
+        event[key] = NOT_SAVED  # shown until masking finishes
     with _lock:
         _events.append(event)
         _register_conversation(event["session_id"], event)
-    if pending is None:
+    if not pending:
         persistence.persist_event(event)
         return
 
-    def finish(done: Future) -> None:
-        if not done.exception():
-            with _lock:
-                event["user_message"] = done.result()
-        persistence.persist_event(event)
+    remaining = set(pending)
 
-    pending.add_done_callback(finish)
+    def finish(key: str, done: Future) -> None:
+        with _lock:
+            if not done.exception():
+                event[key] = done.result()
+            remaining.discard(key)
+            last = not remaining
+        if last:
+            persistence.persist_event(event)
+
+    for key, future in pending.items():
+        future.add_done_callback(partial(finish, key))
 
 
 def _redact_text(value):

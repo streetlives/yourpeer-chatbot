@@ -1,6 +1,6 @@
 # YourPeer redactor
 
-A small local service that masks private details in chat messages. It uses Microsoft Presidio plus rules for English and Spanish. The chatbot uses it when `REDACTOR_MODE` is `shadow` or `on` (see `docs/design/PII_REDACTION.md`).
+A small local service that masks private details in chat messages. Microsoft Presidio's own detectors do most of the work. `redactor/rules.py` adds English and Spanish rules for what they miss, such as street addresses, birth dates and Medicaid IDs. The chatbot uses it when `REDACTOR_MODE` is `shadow` or `on` (see `docs/design/PII_REDACTION.md`).
 
 ## Run it
 
