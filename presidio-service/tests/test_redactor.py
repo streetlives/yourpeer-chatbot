@@ -19,6 +19,8 @@ def test_synthetic_case(client, case):
     assert check(case, redacted) == ([], [])
     fixed = [v for v in case.get("missed", []) if v not in redacted]
     assert not fixed, f"now masked, so remove from 'missed' in cases.json: {fixed}"
+    readable = [w for w in case.get("hidden", []) if w in redacted]
+    assert not readable, f"now kept, so remove from 'hidden' in cases.json: {readable}"
 
 
 @pytest.mark.parametrize("text,label", [

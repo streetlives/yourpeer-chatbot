@@ -29,8 +29,8 @@ context_aware_enhancer:
   context_suffix_count: 3
   context_matching_mode: whole_word  # so "lic" doesn't match inside "public"
 
-# Presidio's own detectors come first, then three of ours. "context" is the hint words. Where English has none listed,
-# the detector's built-in English hints apply.
+# Presidio's own detectors come first, then five of ours. "context" is the hint words. Where
+# English has none listed, the detector's built-in English hints apply.
 recognizer_registry:
   recognizers:
     - name: SpacyRecognizer
@@ -127,14 +127,8 @@ recognizer_registry:
         - language: en
         - language: es
           context: [bitcoin, billetera, cripto]
-    - name: DateRecognizer
-      type: predefined
-      supported_languages:
-        - language: en
-        - language: es
-          context: [fecha, nacimiento, nací, naci, cumpleaños]
 
-    # Ours, for numbers Presidio has no detector for. Most patterns score 0.2, below the
+    # Ours, for details Presidio has no detector for. Patterns that score 0.2 are below the
     # 0.3 cutoff, so they count only when a hint word is nearby. Test every change with
     # tests/report.py, because these digits also appear in addresses, years and room numbers.
 
@@ -208,3 +202,49 @@ recognizer_registry:
         - name: últimos 4 de mi social son 1234, or mi social termina en 1234
           regex: "(?<=\\b(?:[uú]ltimos\\s+(?:4|cuatro)(?:\\s+(?:d[ií]gitos|n[uú]meros))?\\s+(?:de|del)\\s+(?:mi\\s+)?(?:seguro\\s+)?social[\\s,:]*(?:(?:es|son)\\s+)?|social\\s+termina\\s+en\\s+))\\d{4}\\b"
           score: 0.2
+
+    # Someone's own address. People describe home in endless ways ("I crash at", "my tent is
+    # behind"), but public places in a few ("is the pantry at", "how do I get to"). So these
+    # mask an address unless it reads like a public place. ZIP codes stay readable.
+    - name: HomeAddressRecognizer
+      type: custom
+      supported_entity: HOME_ADDRESS
+      supported_languages:
+        - language: en
+          context: [live, living, stay, staying, sleep, sleeping, reside, address, mail, apartment, apt, evict, evicted, evicting]
+        - language: es
+          context: [vivir, vivo, vivimos, quedar, quedando, quedo, dormir, duermo, dirección, direccion, apartamento]
+      patterns:
+        - name: number and street, unless it reads like a public place
+          regex: '(?<!\b(?:ofici(?:na|nas)|office|pantry|despensa|clinic|cl[ií]nica|shelter|albergue|refugio|library|biblioteca|church|iglesia|cent(?:er|re|ro)|hospital|school|escuela|soup\s+kitchen|comedor|dhs|hra|dmv|dss|court(?:house)?|corte|ymca|agency|program|provider|armory|drop-?in|warming|intake|path|works|mission|bank|store|farmacia|pharmacy|laundromat|site|location|places?|social\s+services|what''?s\s+at)\b[^.!?\n]{0,30})(?<!\b(?:get\s+to|getting\s+to|go\s+to|going\s+to|went\s+to|walk\s+to|directions\s+to|sent\s+me\s+to|told\s+me\s+(?:to\s+)?go\s+to|(?:train|bus)\s+to|get\s+(?:an?\s+|my\s+)?(?:ssn|id|food|meals|groceries|clothes|help|shower)\s+at|c[oó]mo\s+llego\s+a|llegar\s+a|fui\s+a)\s[^.!?\n]{0,12})(?<!^\s*(?:is|does|do|are)\s[^.!?\n]{0,25})(?<![\w$/.-])\d{1,5}(?:-\d{1,4})?[a-z]?\s+(?:(?:(?:north|south|east|west|[nsew])\.?\s+)?(?:(?:beach\s+)?\d{1,3}(?:st|nd|rd|th)?\s+(?:street|st|avenue|ave|av|boulevard|blvd|road|rd|parkway|pkwy|terrace|ter|lane|ln|place|pl|court|ct|drive|dr|square|sq|plaza|turnpike|tpke|highway|hwy|expressway|expy|crescent|loop|oval|alley|row|walk|slip)\b\.?|(?:(?!(?:on|in|at|the|a|of|from|to|and|or|my|for|off|by|near|days?|nights?|weeks?|months?|years?|minutes?|mins?|hours?|kids?|children|people|blocks?|miles?|beds?|meals?|am|pm|dollars|train|bus)\b)[\p{L}''.]+\s+){1,3}?(?:street|st|avenue|ave|av|boulevard|blvd|road|rd|parkway|pkwy|terrace|ter|lane|ln|place|pl|court|ct|drive|dr|square|sq|plaza|turnpike|tpke|highway|hwy|expressway|expy|crescent|loop|oval|alley|row|walk|slip)\b\.?)|(?:(?:north|south|east|west|[nsew])\.?\s+)?(?:broadway|bowery|grand\s+concourse|central\s+park\s+\w+|avenue\s+[a-z]|ave\s+[a-z])\b)(?:,?\s*(?:(?:apt|apartment|apto|unit|suite|ste|floor|fl|room|rm)\b\.?|#)\s*#?\w+)?(?![^.!?\n]{0,20}\b(?:open|opens|abiert[oa]|abre|closed|closes|cerrad[oa]|takes?|accepts?|taking|serv(?:e|es|ing)|hours|full|turned\s+me|do(?:es)?\s+(?:city|free))\b)'
+          score: 0.5
+        - name: any number and street with an apartment, since that is nearly always a home
+          regex: '(?<![\w$/.-])\d{1,5}(?:-\d{1,4})?[a-z]?\s+(?:(?:(?:north|south|east|west|[nsew])\.?\s+)?(?:(?:beach\s+)?\d{1,3}(?:st|nd|rd|th)?\s+(?:street|st|avenue|ave|av|boulevard|blvd|road|rd|parkway|pkwy|terrace|ter|lane|ln|place|pl|court|ct|drive|dr|square|sq|plaza|turnpike|tpke)\b\.?|(?:(?!(?:on|in|at|the|a|of|from|to|and|or|my|for|off|by|near|days?|nights?|weeks?|months?|years?|minutes?|mins?|hours?|kids?|children|people|blocks?|miles?|beds?|meals?|am|pm|dollars|train|bus)\b)[\p{L}''.]+\s+){1,3}?(?:street|st|avenue|ave|av|boulevard|blvd|road|rd|parkway|pkwy|terrace|ter|lane|ln|place|pl|court|ct|drive|dr|square|sq|plaza|turnpike|tpke)\b\.?)|(?:(?:north|south|east|west|[nsew])\.?\s+)?(?:broadway|bowery|grand\s+concourse|central\s+park\s+\w+|avenue\s+[a-z]|ave\s+[a-z])\b)(?:,?\s*(?:(?:apt|apartment|apto|unit)\b\.?\s*#?|#)\s*\w+)'
+          score: 0.5
+        - name: any number and street, with a home word nearby
+          regex: '(?<![\w$/.-])\d{1,5}(?:-\d{1,4})?[a-z]?\s+(?:(?:(?:north|south|east|west|[nsew])\.?\s+)?(?:(?:beach\s+)?\d{1,3}(?:st|nd|rd|th)?\s+(?:street|st|avenue|ave|av|boulevard|blvd|road|rd|parkway|pkwy|terrace|ter|lane|ln|place|pl|court|ct|drive|dr|square|sq|plaza|turnpike|tpke|highway|hwy|expressway|expy|crescent|loop|oval|alley|row|walk|slip)\b\.?|(?:(?!(?:on|in|at|the|a|of|from|to|and|or|my|for|off|by|near|days?|nights?|weeks?|months?|years?|minutes?|mins?|hours?|kids?|children|people|blocks?|miles?|beds?|meals?|am|pm|dollars|train|bus)\b)[\p{L}''.]+\s+){1,3}?(?:street|st|avenue|ave|av|boulevard|blvd|road|rd|parkway|pkwy|terrace|ter|lane|ln|place|pl|court|ct|drive|dr|square|sq|plaza|turnpike|tpke|highway|hwy|expressway|expy|crescent|loop|oval|alley|row|walk|slip)\b\.?)|(?:(?:north|south|east|west|[nsew])\.?\s+)?(?:broadway|bowery|grand\s+concourse|central\s+park\s+\w+|avenue\s+[a-z]|ave\s+[a-z])\b)(?:,?\s*(?:(?:apt|apartment|apto|unit|suite|ste|floor|fl|room|rm)\b\.?|#)\s*#?\w+)?'
+          score: 0.2
+        - name: number and a street name with no "street" or "ave"
+          regex: '(?<!\b(?:ofici(?:na|nas)|office|pantry|despensa|clinic|cl[ií]nica|shelter|albergue|refugio|library|biblioteca|church|iglesia|cent(?:er|re|ro)|hospital|school|escuela|soup\s+kitchen|comedor|dhs|hra|dmv|dss|court(?:house)?|corte|ymca|agency|program|provider|armory|drop-?in|warming|intake|path|works|mission|bank|store|farmacia|pharmacy|laundromat|site|location|places?|social\s+services|what''?s\s+at)\b[^.!?\n]{0,30})(?<!\b(?:get\s+to|getting\s+to|go\s+to|going\s+to|went\s+to|walk\s+to|directions\s+to|sent\s+me\s+to|told\s+me\s+(?:to\s+)?go\s+to|(?:train|bus)\s+to|get\s+(?:an?\s+|my\s+)?(?:ssn|id|food|meals|groceries|clothes|help|shower)\s+at|c[oó]mo\s+llego\s+a|llegar\s+a|fui\s+a)\s[^.!?\n]{0,12})(?<!^\s*(?:is|does|do|are)\s[^.!?\n]{0,25})(?<=\b(?:at|on|of|from|by|to|in|behind|outside|is|en|its)\s+)(?!(?:19|20)\d\d\b)\d{2,5}(?:-\d{1,4})?\s+(?-i:[A-Z][a-z]{3,}(?:\s+[A-Z][a-z]{3,})?)\b(?:,?\s*(?:(?:apt|apartment|apto|unit|suite|ste|floor|fl|room|rm)\b\.?|#)\s*#?\w+)?(?![^.!?\n]{0,20}\b(?:open|opens|abiert[oa]|abre|closed|closes|cerrad[oa]|takes?|accepts?|taking|serv(?:e|es|ing)|hours|full|turned\s+me|do(?:es)?\s+(?:city|free))\b)'
+          score: 0.4
+        - name: PO box
+          regex: '\b(?:p\.?\s?o\.?\s?box|apartado(?:\s+postal)?)\s+#?\d+'
+          score: 0.5
+
+    # An exact date from 1920 to 2012 is nearly always a birth date. Any other date needs a
+    # birth word beside it, so appointments and court dates stay readable. This replaces
+    # Presidio's DateRecognizer, which masks every numeric date.
+    - name: BirthDateRecognizer
+      type: custom
+      supported_entity: BIRTH_DATE
+      supported_languages: [en, es]
+      patterns:
+        - name: full date from 1920 to 2012
+          regex: '(?<![\d/.-])(?:(?:(?:0?[1-9]|1[0-2])\s?[/.-]\s?(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])\s?[/.-]\s?(?:0?[1-9]|1[0-2]))\s?[/.-]\s?(?:(?:19[2-9]\d|200\d|201[0-2])|(?:[3-9]\d|0\d|1[0-2]))|(?:19[2-9]\d|200\d|201[0-2])-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b\.?[\s-]+(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?,?[\s-]+(?:19[2-9]\d|200\d|201[0-2])|(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[\s-]+(?:de\s+|of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b\.?,?[\s-]+(?:de\s+|del\s+)?(?:19[2-9]\d|200\d|201[0-2]))(?![\d/-])'
+          score: 0.5
+        - name: after a birth word
+          regex: '(?<=\b(?:born|dob|d\.o\.b\.?|birth\s?date|date\s+of\s+birth|birthday|b[ -]?day|baby(?:\s+(?:girl|boy))?\s+(?:came|arrived)|nac[ií]|naci[oó]|nacid[oa]|(?:fecha\s+de\s+)?nacimiento|cumplea[ñn]os|cumpl[eo](?:\s+(?:a[ñn]os|\d{1,2}))?|turn(?:s|ed|ing)?\s+\d{1,2})(?:''?s)?(?:\s+(?:is|was|on|the|es|el|fue|este|ayer|hoy|today|yesterday|at\s+\d{1,2}(?::\d\d)?\s?[ap]m))*[\s:,]{1,3})(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b\.?\s+\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s+(?:(?:19|20)\d{2}|''?\d{2})\b)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:de\s+|of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b\.?(?:,?\s+(?:de\s+|del\s+)?(?:19|20)\d{2}\b)?|\d{1,2}[/.-]\d{1,2}(?:[/.-](?:\d{4}|\d{2}))?\b|(?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}\b|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:(?:19|20)\d{2}|\d{2})\b)'
+          score: 0.5
+        - name: before a birth word
+          regex: '(?<![\d/.-])(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b\.?\s+\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s+(?:(?:19|20)\d{2}|''?\d{2})\b)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:de\s+|of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene|abr|ago|dic|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b\.?(?:,?\s+(?:de\s+|del\s+)?(?:19|20)\d{2}\b)?|\d{1,2}[/.-]\d{1,2}(?:[/.-](?:\d{4}|\d{2}))?\b|(?:19|20)\d{2}[/-]\d{1,2}[/-]\d{1,2}\b|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:(?:19|20)\d{2}|\d{2})\b)(?=,?\s+(?:(?:is|es)\s+(?:my|mi)\s+)?(?:born|dob|d\.o\.b\.?|birth\s?date|date\s+of\s+birth|birthday|b[ -]?day|baby(?:\s+(?:girl|boy))?\s+(?:came|arrived)|nac[ií]|naci[oó]|nacid[oa]|(?:fecha\s+de\s+)?nacimiento|cumplea[ñn]os|cumpl[eo](?:\s+(?:a[ñn]os|\d{1,2}))?|turn(?:s|ed|ing)?\s+\d{1,2})\b)'
+          score: 0.5

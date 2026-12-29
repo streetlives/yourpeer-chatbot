@@ -2,7 +2,7 @@
 
 Usage: python tests/report.py [--url URL] [--release]
 
-Fails if something new is missed or a useful word is hidden. With --release, also fails if
+Fails if something new is missed or hidden. Known gaps are "missed" and "hidden" in cases.json. With --release, also fails if
 any always-masked detail is missed, including the known gaps. Run that before switching on.
 """
 
@@ -30,7 +30,8 @@ def check(case, text, destination="saved", keep=KEEP):
     ]
     hidden = [value for value, label in case["mask"].items()
               if label in keep[destination] and value not in text]
-    return leaked, hidden + [word for word in case["keep"] if word not in text]
+    accepted = case.get("hidden", [])
+    return leaked, hidden + [w for w in case["keep"] if w not in text and w not in accepted]
 
 
 def is_right(case, found):

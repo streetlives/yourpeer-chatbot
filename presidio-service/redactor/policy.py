@@ -29,7 +29,8 @@ LABELS = {
     "ABA_ROUTING_NUMBER": "ACCOUNT",
     "IBAN_CODE": "ACCOUNT",
     "CRYPTO": "ACCOUNT",
-    "DATE_TIME": "DOB",
+    "BIRTH_DATE": "DOB",
+    "HOME_ADDRESS": "ADDRESS",
 }
 # Never let through. A miss here in the benchmark means the service isn't ready to switch on.
 ALWAYS_MASK = {"PHONE", "EMAIL", "URL", "IP_ADDRESS", "SSN", "ID_NUMBER", "CREDIT_CARD", "ACCOUNT"}
@@ -50,7 +51,11 @@ ALLOW_LIST = [
     if line.strip() and not line.startswith("#")
 ]
 # Presidio's exact match is case-sensitive. This matches a whole detection in any case.
-ALLOW_PATTERN = r"^\s*(?:" + "|".join(re.escape(term) for term in ALLOW_LIST) + r")\s*$"
+ALLOW_PATTERN = (
+    r"^\s*(?:" + "|".join(re.escape(term) for term in ALLOW_LIST)
+    # Street names without a house number, such as "Webster Ave". The model reads them as people.
+    + r"|[^\d]+\s(?:street|st|avenue|ave|blvd|boulevard|road|rd|place|pl|parkway|pkwy)\.?)\s*$"
+)
 
 
 def operators(destination, keep=KEEP):

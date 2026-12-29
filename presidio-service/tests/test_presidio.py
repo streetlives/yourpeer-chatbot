@@ -15,9 +15,12 @@ def engine():
     return Redactor()
 
 
-def test_the_only_custom_recognizers_are_the_three_we_chose(engine):
+def test_the_only_custom_recognizers_are_the_five_we_chose(engine):
     custom = {r.name for r in engine._analyzer.registry.recognizers if type(r) is PatternRecognizer}
-    assert custom == {"EbtCardRecognizer", "SpacedLicenseRecognizer", "SsnLastFourRecognizer"}
+    assert custom == {
+        "EbtCardRecognizer", "SpacedLicenseRecognizer", "SsnLastFourRecognizer",
+        "HomeAddressRecognizer", "BirthDateRecognizer",
+    }
 
 
 @pytest.mark.parametrize("text", [
@@ -105,3 +108,14 @@ def test_ordinary_numbers_are_not_phone_numbers(engine, text):
 def test_custom_numbers_are_masked_only_with_a_hint(engine, number, hint):
     assert number not in engine.redact(f"{hint} {number}")[0]["ai"]
     assert number in engine.redact(f"the code is {number}")[0]["ai"]
+
+
+@pytest.mark.parametrize("text,masked", [
+    ("my tent is behind 1420 Grand Concourse", "my tent is behind [ADDRESS]"),
+    ("is the pantry at 1420 Grand Concourse open", "is the pantry at 1420 Grand Concourse open"),
+    ("I live near 125th street, 10027", "I live near 125th street, 10027"),
+    ("born Feb 11 1990", "born [DOB]"),
+    ("court date Feb 11 2027", "court date Feb 11 2027"),
+])
+def test_homes_and_birth_dates_are_masked_but_places_and_appointments_are_not(engine, text, masked):
+    assert engine.redact(text)[0]["ai"] == masked

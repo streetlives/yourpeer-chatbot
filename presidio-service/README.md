@@ -1,6 +1,6 @@
 # YourPeer redactor
 
-A small local service that masks private details in chat messages. Microsoft Presidio's own detectors do most of the work. We add three small ones, for EBT cards, driver licenses written with spaces, and the last four digits of a Social Security number. The chatbot uses it when `REDACTOR_MODE` is `shadow` or `on` (see `docs/design/PII_REDACTION.md`).
+A small local service that masks private details in chat messages. Microsoft Presidio's own detectors do most of the work. We add five: street addresses, birth dates, EBT cards, driver licenses written with spaces, and the last four digits of a Social Security number. The chatbot uses it when `REDACTOR_MODE` is `shadow` or `on` (see `docs/design/PII_REDACTION.md`).
 
 ## Run it
 
@@ -16,8 +16,8 @@ It listens on this computer only. The port has no login, so don't expose it.
 
 ## What it does
 
-- **Masks:** phone, email, links, IP addresses, names, Social Security, passport, license and Medicare numbers, EBT, card, bank and routing numbers, and dates such as 04/12/2001.
-- **Keeps:** age, gender, race, ethnicity, sexual orientation, borough, neighborhood, service names.
+- **Masks:** phone, email, links, IP addresses, names, Social Security, passport, license and Medicare numbers, EBT, card, bank and routing numbers, home and mailing addresses, and birth dates.
+- **Keeps:** age, gender, race, ethnicity, sexual orientation, borough, neighborhood, ZIP code, service names, addresses that read like a public place, and appointment dates.
 - **Never logs or stores message text.** Logs hold only counts, such as `{'PHONE': 1}`.
 
 Masking is best effort. Don't promise users that everything is caught.
@@ -36,23 +36,29 @@ If `presidio.yaml` is missing or broken, the service won't start. Presidio alone
 
 ## Known gaps
 
-`tests/cases.json` holds 236 made-up messages with 125 private details. The service masks 107 and hides none of the 257 useful words. All 85 always-mask details are caught, but some of the rules were tuned on these messages, so expect misses on real ones.
+`tests/cases.json` holds 655 made-up messages with 327 private details. The service masks 318, including all 85 always-mask details, and keeps 466 of 474 useful words. The rules were tuned on these messages, so expect more misses on real ones. Before the last fixes, 100 private addresses and birth dates the rules had never seen scored 86, and 96 of 100 useful details stayed readable.
+
+Each known gap is listed in `cases.json` as `missed` or `hidden`.
 
 **These would reach the AI provider and saved chats if `REDACTOR_MODE=on`:**
 
-- Street addresses and PO boxes: none caught
-- Birth dates written with words ("July 4, 1990") or dashes ("9-3-85")
+- Addresses in an unusual order ("on Broadway, number 5214"), or next to words that suggest a public place ("the closest soup kitchen to my house 168 Bay 23rd St")
+- Birth dates after 2012, or with no year, unless a birth word is beside them
 - Some names, such as a name that is also a neighborhood
 - Four digits called "my last four" without saying of what
 
-The chatbot's built-in rules catch most street addresses today, so compare the two in `shadow` before using `on`. Also:
+**These are hidden by mistake:**
 
-- Three groups of three digits near a word like "license" are masked, even "license plates 200 300 400"
+- Some public addresses with no clear sign that they are public
+- Some street and place names that look like people, such as "Lex" or "JFK"
+- Any full date from 1920 to 2012, even one that isn't a birth date
+- Three groups of three digits near a word like "license", even "license plates 200 300 400"
+
+Compare it with the chatbot's built-in rules in `shadow` before using `on`. Also not handled:
 
 - Numbers written as words, such as "five five five"
 - Languages other than English and Spanish
 - Names in messages that mix the two, such as "I am Maria Lopez, mi medicaid es ...". Names are checked in one language per message
-- Any full date such as 4/15/2026 is masked, even an appointment
 - A missing space can look like a link, so "shelter.im scared" loses a word
 - A new service named after a person may be masked until it is added to `redactor/allow_list.txt`
 
