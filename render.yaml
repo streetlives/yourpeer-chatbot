@@ -25,6 +25,19 @@ services:
         sync: false
       - key: CORS_ALLOWED_ORIGINS
         sync: false
+      # Optional privacy settings. Leave unset for today's behavior (docs/DEPLOY.md).
+      - key: PILOT_DB_PATH
+        sync: false
+      - key: STAFF_ACCOUNTS
+        sync: false
+      - key: RETENTION_DELETE_ENABLED
+        sync: false
+      - key: REDACTOR_MODE
+        sync: false
+      - key: REDACTOR_URL
+        sync: false
+      - key: HANDOFF_ENABLED
+        sync: false
 
   # -----------------------------------------------------------------------
   # Frontend — Next.js (public-facing)

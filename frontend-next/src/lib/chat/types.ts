@@ -79,6 +79,8 @@ export interface ChatResponse {
   follow_up_needed?: boolean;
   /** Total results found before pagination (e.g., 25 found, 5 shown). */
   result_count?: number;
+  /** True when a peer navigator can be asked to contact this person. */
+  handoff_offered?: boolean;
 }
 
 /**
@@ -108,6 +110,8 @@ export interface ChatMessage {
   services?: ServiceResult[];
   quick_replies?: QuickReply[];
   showFeedback?: boolean;
+  /** Show the "ask a navigator to contact me" form. */
+  handoff_offered?: boolean;
   /** If set, this error message includes a Retry button that re-sends this text. */
   retryMessage?: string;
   /** Transient messages (e.g. "Getting your location…") are not persisted

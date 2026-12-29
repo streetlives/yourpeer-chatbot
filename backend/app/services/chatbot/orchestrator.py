@@ -195,7 +195,12 @@ def generate_reply(
     # When a user shares highly sensitive PII (SSN, phone), the warning
     # is prepended to the eventual response. The message is still processed
     # with PII redacted.
-    redacted_message, _pii_warning, pii_detections = _redact_with_safety_warning(message)
+    # Crisis phrases are checked first, so help never waits for the redactor container.
+    # skip_llm: this sees the raw message, which must not reach the AI provider.
+    _crisis_phrase = detect_crisis(message, skip_llm=True)
+    redacted_message, _pii_warning, pii_detections = _redact_with_safety_warning(
+        message, urgent=_crisis_phrase is not None
+    )
     if pii_detections:
         logger.info(
             f"Session {session_id}: redacted {len(pii_detections)} PII item(s) "
@@ -244,7 +249,7 @@ def generate_reply(
     # all and doesn't need redacted_text.
     _regex_tone_pre = _classify_tone(
         message,
-        crisis_result=_CRISIS_NOT_CHECKED,
+        crisis_result=_crisis_phrase or _CRISIS_NOT_CHECKED,
         redacted_text=redacted_message,
     )
     has_service_intent, _action_pre, _extraction_source, _llm_tone, _llm_action, _unified = _run_llm_gate(
@@ -286,7 +291,7 @@ def generate_reply(
     # need the redacted form (no current callers rely on this, but the
     # defensive guard preserves call-site flexibility for future ones).
     _crisis_input = redacted_message if redacted_message is not None else message
-    _crisis_result = detect_crisis(_crisis_input, skip_llm=_is_safe_short)
+    _crisis_result = _crisis_phrase or detect_crisis(_crisis_input, skip_llm=_is_safe_short)
 
     if _crisis_result is not None:
         tone = "crisis"

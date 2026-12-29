@@ -6,13 +6,36 @@
 
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { LoginForm } from "./login-form";
+
+export interface StaffMember {
+  name: string;
+  role: "admin" | "navigator";
+  handoffs_enabled: boolean;
+}
+
+const StaffContext = createContext<StaffMember | null>(null);
+
+/** The signed-in person. Only for components inside AdminAuthGuard. */
+export function useStaff(): StaffMember {
+  const staff = useContext(StaffContext);
+  if (!staff) throw new Error("useStaff needs AdminAuthGuard");
+  return staff;
+}
+
+const HANDOFFS_PAGE = "/admin/handoffs";
 
 type AuthState = "loading" | "authenticated" | "unauthenticated" | "infra-error";
 
 export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
   const [authState, setAuthState] = useState<AuthState>("loading");
+  const [staff, setStaff] = useState<StaffMember | null>(null);
+  const pathname = usePathname();
+  const router = useRouter();
+  // Navigators can only open handoffs, so send them there from any other page.
+  const misplaced = staff?.role === "navigator" && pathname !== HANDOFFS_PAGE;
 
   const checkAuth = useCallback(async () => {
     try {
@@ -37,6 +60,7 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
         return;
       }
       const data = await res.json();
+      setStaff(data.authenticated ? data : null);
       setAuthState(data.authenticated ? "authenticated" : "unauthenticated");
     } catch {
       setAuthState("infra-error");
@@ -48,7 +72,11 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
     checkAuth();
   }, [checkAuth]);
 
-  if (authState === "loading") {
+  useEffect(() => {
+    if (misplaced) router.replace(HANDOFFS_PAGE);
+  }, [misplaced, router]);
+
+  if (authState === "loading" || (authState === "authenticated" && misplaced)) {
     return (
       <div className="min-h-dvh bg-neutral-100 dark:bg-neutral-950 flex items-center justify-center">
         <p className="text-neutral-400 dark:text-neutral-500 text-sm">Checking access…</p>
@@ -82,9 +110,9 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (authState === "unauthenticated") {
-    return <LoginForm onSuccess={() => setAuthState("authenticated")} />;
+  if (authState === "unauthenticated" || !staff) {
+    return <LoginForm onSuccess={checkAuth} />;
   }
 
-  return <>{children}</>;
+  return <StaffContext value={staff}>{children}</StaffContext>;
 }

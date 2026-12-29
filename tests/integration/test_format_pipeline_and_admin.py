@@ -370,9 +370,8 @@ class TestCrisisByCategory:
     def test_24h_excludes_events_with_missing_timestamp(self):
         """An event with no timestamp (defensive — the logger always
         sets one, but a future code path or persistence-layer recovery
-        might not) is dropped from the 24h bucket but kept in all-time.
-        This preserves the total_crises invariant; an event with no
-        timestamp can't be proven to be recent."""
+        might not) is dropped. It can't be proven to be within its
+        retention period."""
         clear_audit_log()
         # Bypass log_crisis_detected to inject a timestamp-less event
         # directly. This exercises the defensive branch in the
@@ -387,10 +386,8 @@ class TestCrisisByCategory:
             })
 
         stats = get_stats()
-        # All-time counts it
-        assert stats["total_crises"] == 1
-        assert stats["crises_by_category"] == {"violence": 1}
-        # 24h drops it
+        assert stats["total_crises"] == 0
+        assert stats["crises_by_category"] == {}
         assert stats["total_crises_24h"] == 0
         assert stats["crises_by_category_24h"] == {}
 
@@ -474,22 +471,22 @@ class TestSkipLlmPipeline:
         clear_session(sid)
 
     def test_long_message_does_not_skip_crisis_llm(self):
-        """'yes I want to die' (5 words) should NOT skip LLM."""
+        """When no crisis phrase matches, a long message still gets the LLM check."""
         sid = _fresh()
+
+        def only_llm_sees_crisis(text, skip_llm=False):
+            return None if skip_llm else ("suicide_self_harm", "Call 988.")
+
         _send("food in Manhattan", sid)
         with (
             patch("app.services.chatbot.execution.query_services", return_value=MOCK_QUERY_RESULTS),
             patch("app.services.chatbot.handlers.meta.claude_reply", return_value="ok"),
             patch("app.services.chatbot.orchestrator.detect_crisis",
-                  return_value=("suicide_self_harm", "Call 988.")) as mock_crisis,
+                  side_effect=only_llm_sees_crisis),
         ):
-            result = generate_reply("yes I want to die", session_id=sid)
+            result = generate_reply("yes there is no point going on", session_id=sid)
+            # The inverse of test_short_safe_action_skips_crisis_llm
             assert "988" in result["response"]
-            # Verify the long message didn't skip the LLM — the inverse of
-            # test_short_safe_action_skips_crisis_llm
-            assert mock_crisis.called, "detect_crisis should have been called"
-            _, kwargs = mock_crisis.call_args
-            assert kwargs.get("skip_llm") is not True, "Long message should NOT have skip_llm=True"
         clear_session(sid)
 
 

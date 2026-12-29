@@ -11,6 +11,7 @@ import { ServiceCarousel } from "./service-carousel";
 import { ServiceCarouselBoundary } from "./service-carousel-boundary";
 import { QuickReplies } from "./quick-replies";
 import { FeedbackRow } from "./feedback-row";
+import { HandoffForm } from "./handoff-form";
 
 import { RotateCcw, Clock, Check, CheckCheck, AlertTriangle, X } from "lucide-react";
 
@@ -208,6 +209,8 @@ export function ChatMessage({ message, onQuickReply, onRetry, onCancel, isLatest
           <ServiceCarousel services={message.services} />
         </ServiceCarouselBoundary>
       )}
+
+      {isLatestBot && message.handoff_offered && <HandoffForm />}
 
       {/* Combined feedback + quick-replies row.
           The Helpful? thumbs and quick-reply pills share a single

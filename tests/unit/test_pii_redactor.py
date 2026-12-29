@@ -6,7 +6,7 @@ Run with: python -m pytest tests/test_pii_redactor.py -v
 """
 
 import pytest
-from app.privacy.pii_redactor import redact_pii, detect_pii, has_pii
+from app.privacy.pii_redactor import _overlaps, redact_pii, detect_pii, has_pii
 
 
 # -----------------------------------------------------------------------
@@ -383,3 +383,61 @@ class TestExpandedNames:
         _, dets = redact_pii(text)
         assert not any(d.pii_type == "name" for d in dets), \
             f"'{text}' should NOT detect a name"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("my passport is C12345678", "my passport is [ID_NUMBER]"),
+    ("Medicaid number AB12345C thanks", "Medicaid number [ID_NUMBER] thanks"),
+    ("bank account 12345678", "bank account [ACCOUNT]"),
+    ("my IP is 192.168.10.24", "my IP is [IP_ADDRESS]"),
+])
+def test_ids_accounts_and_ip_addresses_are_masked(text, expected):
+    assert redact_pii(text)[0] == expected
+
+
+@pytest.mark.parametrize("text", [
+    "food bank near 10001",
+    "SNAP office in 10453",
+    "case manager in 11201",
+    "I'm 24 and have 3 kids",
+    "version 1.2.3",
+])
+def test_zip_codes_and_ordinary_numbers_stay_readable(text):
+    assert redact_pii(text) == (text, [])
+
+
+@pytest.mark.parametrize("text,expected", [
+    # Only the detail goes; the words around it stay.
+    ("Please call me Rosa, not Rosie", "Please call me [NAME], not Rosie"),
+    ("Hi Bryan! Welcome", "Hi [NAME]! Welcome"),
+    ("Well, I'm Sarah and I need food", "Well, I'm [NAME] and I need food"),
+    ("Thanks, Sarah", "Thanks, [NAME]"),
+    ("Okay Bryan, here you go", "Okay [NAME], here you go"),
+    # Several details of different lengths, found out of order.
+    ("call 212-555-0147 or a@example.com, I'm Sarah",
+     "call [PHONE] or [EMAIL], I'm [NAME]"),
+    # First and last valid month and day.
+    ("born 1/1/1990", "born [DOB]"),
+    ("born 12/31/1990", "born [DOB]"),
+    # Shortest and longest card numbers.
+    ("pay 4222222222222 now", "pay [CREDIT_CARD] now"),
+    ("pay 4111111111111111110 now", "pay [CREDIT_CARD] now"),
+])
+def test_only_the_private_part_is_replaced(text, expected):
+    assert redact_pii(text)[0] == expected
+
+
+@pytest.mark.parametrize("text", [
+    "ratio 0/5/1990", "ratio 13/5/1990", "ratio 5/0/1990", "ratio 5/32/1990",
+    "I'm Black and need shelter",
+])
+def test_impossible_dates_and_identity_stay_readable(text):
+    assert redact_pii(text) == (text, [])
+
+
+@pytest.mark.parametrize("start,end,expected", [
+    (0, 5, False), (9, 12, False), (0, 3, False), (12, 15, False),
+    (4, 6, True), (8, 10, True), (6, 7, True), (4, 10, True),
+])
+def test_overlap_boundaries(start, end, expected):
+    assert _overlaps(start, end, [(5, 9)]) is expected

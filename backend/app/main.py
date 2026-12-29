@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,6 +47,12 @@ def _validate_production_env():
         else:
             logger.warning(f"{msg} This is fine for local dev.")
 
+    from app.privacy.redaction_service import mode as redactor_mode
+    from app.services import staff
+    staff.accounts()  # raises if STAFF_ACCOUNTS is malformed
+    if redactor_mode() != "off" and not os.environ.get("REDACTOR_URL"):
+        raise RuntimeError("REDACTOR_MODE is set but REDACTOR_URL is not")
+
     if not os.environ.get("DATABASE_URL"):
         msg = "DATABASE_URL is not set — no search results will be returned."
         if _IS_PRODUCTION:
@@ -62,6 +69,25 @@ def _validate_production_env():
         )
 
 
+def _purge_expired():
+    from app.services import access_log, audit_log, handoffs, persistence, session_store
+    for step in (
+        audit_log.purge_expired, session_store.purge_expired,
+        handoffs.purge_expired, access_log.purge_expired, persistence.purge_expired,
+    ):
+        try:
+            step()
+        except Exception:
+            logger.exception("Removing expired records failed; will retry")
+
+
+async def _purge_regularly():
+    from app.privacy.retention import PURGE_INTERVAL_SECONDS
+    while True:
+        await asyncio.to_thread(_purge_expired)
+        await asyncio.sleep(PURGE_INTERVAL_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Startup/shutdown lifecycle. Hydrates persisted data on boot."""
@@ -75,6 +101,9 @@ async def lifespan(application: FastAPI):
         from app.services.session_store import hydrate_from_db as hydrate_sessions
         events = hydrate_audit()
         sessions = hydrate_sessions()
+        from app.services import access_log, handoffs
+        access_log.hydrate_from_db()
+        handoffs.hydrate_from_db()
         logger.info(f"Startup hydration: {events} events, {sessions} sessions from SQLite")
 
     # Pre-warm the semantic router (Tier 2) so it's ready for the
@@ -95,7 +124,9 @@ async def lifespan(application: FastAPI):
     except Exception as e:
         logger.warning(f"Semantic router init failed: {e}")
 
+    purge_task = asyncio.create_task(_purge_regularly())
     yield
+    purge_task.cancel()
     # Shutdown: close DB connection pool and SQLite persistence
     try:
         from app.rag.query_executor import dispose_engine

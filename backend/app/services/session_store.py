@@ -10,14 +10,14 @@ import threading
 from copy import deepcopy
 from typing import Dict, Tuple
 
+from app.privacy.retention import ACTIVE_CHAT_MINUTES
 from app.services import persistence
 
 # In-memory store.
 # session_id -> (slot_dict, last_accessed_timestamp)
 _SESSION_STATE: Dict[str, Tuple[dict, float]] = {}
 
-# Sessions expire after 30 minutes of inactivity.
-SESSION_TTL_SECONDS = 30 * 60
+SESSION_TTL_SECONDS = ACTIVE_CHAT_MINUTES * 60
 
 # Maximum number of sessions to keep in memory.
 MAX_SESSIONS = 500
@@ -34,7 +34,7 @@ def get_session_slots(session_id: str) -> dict:
         slots, _ = entry
         now = time.monotonic()
         _SESSION_STATE[session_id] = (slots, now)
-        persistence.persist_session(session_id, slots, now)
+        persistence.persist_session(session_id, slots, time.time())
         return deepcopy(slots)
 
 
@@ -53,7 +53,7 @@ def save_session_slots(session_id: str, slots: dict) -> None:
             for key in sorted_keys[:to_remove]:
                 del _SESSION_STATE[key]
                 persistence.delete_session(key)
-    persistence.persist_session(session_id, slots, time.monotonic())
+    persistence.persist_session(session_id, slots, time.time())
 
 
 def _evict_expired() -> None:
@@ -68,6 +68,11 @@ def _evict_expired() -> None:
     for sid in expired:
         del _SESSION_STATE[sid]
         persistence.delete_session(sid)
+
+
+def purge_expired() -> None:
+    with _lock:
+        _evict_expired()
 
 
 def session_exists(session_id: str) -> bool:
@@ -104,7 +109,9 @@ def hydrate_from_db() -> int:
         for session_id, (slots, last_accessed) in sessions.items():
             if len(_SESSION_STATE) >= MAX_SESSIONS:
                 break
-            _SESSION_STATE[session_id] = (slots, last_accessed)
+            # Keep the real idle time, so a restart does not extend a chat.
+            idle = time.time() - last_accessed
+            _SESSION_STATE[session_id] = (slots, time.monotonic() - idle)
 
     from app.services.persistence import logger
     logger.info(f"Hydrated session store from SQLite: {len(sessions)} sessions")

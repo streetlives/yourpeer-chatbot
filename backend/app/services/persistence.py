@@ -27,7 +27,11 @@ import logging
 import os
 import sqlite3
 import threading
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
+
+from app.privacy import retention
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,25 @@ CREATE TABLE IF NOT EXISTS llm_calls (
 );
 CREATE INDEX IF NOT EXISTS idx_llm_calls_session ON llm_calls(session_id);
 CREATE INDEX IF NOT EXISTS idx_llm_calls_timestamp ON llm_calls(timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS handoffs (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS staff_access (
+    timestamp TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+
+-- Counts kept after individual searches and AI calls are erased. No session ids.
+CREATE TABLE IF NOT EXISTS daily_totals (
+    day TEXT NOT NULL,
+    name TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    PRIMARY KEY (day, name)
+);
 """
 
 
@@ -116,6 +139,8 @@ def _get_conn() -> Optional[sqlite3.Connection]:
             )
             _conn.execute("PRAGMA journal_mode=WAL")
             _conn.execute("PRAGMA busy_timeout=3000")
+            # Overwrite deleted rows, so erased chats can't be read from the file.
+            _conn.execute("PRAGMA secure_delete=ON")
             _conn.executescript(_SCHEMA)
             _conn.commit()
             logger.info(f"SQLite persistence enabled: {PILOT_DB_PATH}")
@@ -222,7 +247,7 @@ def delete_session(session_id: str) -> None:
 def load_all_sessions(ttl_seconds: float = 1800) -> dict:
     """Load non-expired sessions from SQLite.
 
-    Returns: {session_id: (slots_dict, last_accessed_float)}
+    Returns: {session_id: (slots_dict, last_accessed as Unix time)}
     """
     conn = _get_conn()
     if conn is None:
@@ -234,16 +259,14 @@ def load_all_sessions(ttl_seconds: float = 1800) -> dict:
             )
             rows = cursor.fetchall()
 
-        import time
-        now = time.monotonic()
-        # Sessions store monotonic timestamps which aren't meaningful
-        # across restarts. On hydration, reset last_accessed to now
-        # but respect the original relative ordering.
+        now = time.time()
         result = {}
-        for session_id, slots_json, _last_accessed in rows:
+        for session_id, slots_json, last_accessed in rows:
+            if now - last_accessed > ttl_seconds:
+                continue
             try:
                 slots = json.loads(slots_json)
-                result[session_id] = (slots, now)
+                result[session_id] = (slots, last_accessed)
             except json.JSONDecodeError:
                 logger.warning(f"Corrupt session data for {session_id}, skipping")
         return result
@@ -369,6 +392,152 @@ def clear_llm_calls() -> None:
             conn.commit()
     except Exception as e:
         logger.error(f"Failed to clear LLM calls: {e}")
+
+
+# ---------------------------------------------------------------------------
+# HANDOFFS AND STAFF ACCESS
+# ---------------------------------------------------------------------------
+
+def _write(sql: str, values: tuple, what: str) -> None:
+    conn = _get_conn()
+    if conn is None:
+        return
+    try:
+        with _db_lock:
+            conn.execute(sql, values)
+            conn.commit()
+    except Exception as e:
+        logger.error(f"Failed to save {what}: {type(e).__name__}")
+
+
+def _read(sql: str, values: tuple = ()) -> list:
+    conn = _get_conn()
+    if conn is None:
+        return []
+    try:
+        with _db_lock:
+            return conn.execute(sql, values).fetchall()
+    except Exception as e:
+        logger.error(f"Failed to read from SQLite: {type(e).__name__}")
+        return []
+
+
+def save_handoff(handoff: dict) -> None:
+    _write(
+        "INSERT OR REPLACE INTO handoffs (id, created_at, data) VALUES (?, ?, ?)",
+        (handoff["id"], handoff["created_at"], json.dumps(handoff)),
+        "handoff",
+    )
+
+
+def flush_erased() -> None:
+    """Empty SQLite's side file, which can still hold values that were just erased."""
+    conn = _get_conn()
+    if conn is not None:
+        with _db_lock:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def load_handoffs() -> list[dict]:
+    return [json.loads(row[0]) for row in _read("SELECT data FROM handoffs")]
+
+
+def save_staff_access(entry: dict) -> None:
+    _write(
+        "INSERT INTO staff_access (timestamp, data) VALUES (?, ?)",
+        (entry["timestamp"], json.dumps(entry)),
+        "staff access record",
+    )
+
+
+def load_staff_access(limit: int) -> list[dict]:
+    rows = _read("SELECT data FROM staff_access ORDER BY rowid DESC LIMIT ?", (limit,))
+    return [json.loads(row[0]) for row in reversed(rows)]
+
+
+def load_daily_totals() -> list[dict]:
+    rows = _read("SELECT day, name, total FROM daily_totals ORDER BY day, name")
+    return [{"day": day, "name": name, "total": total} for day, name, total in rows]
+
+
+# ---------------------------------------------------------------------------
+# EXPIRY
+# ---------------------------------------------------------------------------
+
+def _cutoff(days: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+
+_ADD_TOTALS = """INSERT INTO daily_totals (day, name, total) {select}
+    ON CONFLICT(day, name) DO UPDATE SET total = total + excluded.total"""
+
+
+def purge_expired() -> None:
+    """Erase expired rows. Chats, searches and AI records only go if switched on.
+
+    Searches and AI calls are added to daily totals in the same transaction.
+    """
+    conn = _get_conn()
+    if conn is None:
+        return
+    with _db_lock, conn:
+        conn.execute(
+            "DELETE FROM sessions WHERE last_accessed < ?",
+            (time.time() - retention.ACTIVE_CHAT_MINUTES * 60,),
+        )
+        conn.execute("DELETE FROM handoffs WHERE created_at < ?", (_cutoff(retention.HANDOFF_DAYS),))
+        conn.execute(
+            "DELETE FROM staff_access WHERE timestamp < ?", (_cutoff(retention.STAFF_ACCESS_DAYS),)
+        )
+        if retention.delete_expired_records():
+            _erase_chat_records(conn)
+    flush_erased()
+
+
+def _erase_chat_records(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS expired_events (id INTEGER PRIMARY KEY)")
+    conn.execute("DELETE FROM expired_events")
+    conn.execute(
+        """INSERT INTO expired_events
+           SELECT id FROM events WHERE timestamp < CASE
+             WHEN session_id != '' AND session_id IN
+               (SELECT session_id FROM events WHERE type = 'crisis_detected') THEN ?
+             WHEN type = 'crisis_detected' THEN ?
+             WHEN type IN ('feedback', 'location_feedback') THEN ?
+             WHEN type = 'query_execution' THEN ?
+             ELSE ? END""",
+        tuple(_cutoff(days) for days in (
+            retention.CRISIS_CHAT_DAYS, retention.CRISIS_CHAT_DAYS, retention.FEEDBACK_DAYS,
+            retention.SEARCH_DAYS, retention.SAVED_CHAT_DAYS,
+        )),
+    )
+    expired_searches = "FROM events WHERE type = 'query_execution' AND id IN (SELECT id FROM expired_events)"
+    ai_cutoff = _cutoff(retention.AI_CALL_DAYS)
+    for name, amount, source, values in (
+        ("searches", "COUNT(*)", expired_searches, ()),
+        ("searches_without_results", "SUM(json_extract(data, '$.result_count') = 0)", expired_searches, ()),
+        ("ai_calls", "COUNT(*)", "FROM llm_calls WHERE timestamp < ?", (ai_cutoff,)),
+        ("ai_input_tokens", "SUM(json_extract(data, '$.input_tokens'))",
+         "FROM llm_calls WHERE timestamp < ?", (ai_cutoff,)),
+        ("ai_output_tokens", "SUM(json_extract(data, '$.output_tokens'))",
+         "FROM llm_calls WHERE timestamp < ?", (ai_cutoff,)),
+    ):
+        select = (
+            f"SELECT substr(timestamp, 1, 10), '{name}', COALESCE({amount}, 0) {source} "
+            "GROUP BY substr(timestamp, 1, 10)"
+        )
+        conn.execute(_ADD_TOTALS.format(select=select), values)
+    # Yes/no ratings describe a place, not a person, so they stay without comment or chat id.
+    conn.execute(
+        """UPDATE events SET session_id = '',
+             data = json_set(json_remove(data, '$.comment'), '$.session_id', '')
+           WHERE type = 'location_feedback' AND id IN (SELECT id FROM expired_events)"""
+    )
+    conn.execute(
+        """DELETE FROM events WHERE type != 'location_feedback'
+           AND id IN (SELECT id FROM expired_events)"""
+    )
+    conn.execute("DELETE FROM llm_calls WHERE timestamp < ?", (ai_cutoff,))
 
 
 # ---------------------------------------------------------------------------

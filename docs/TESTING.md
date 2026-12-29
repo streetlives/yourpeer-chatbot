@@ -75,7 +75,11 @@ Without `ANTHROPIC_API_KEY`, the 5 live LLM tests are automatically skipped.
 
 ## Test Quality Infrastructure
 
-The test suite is gated by three CI workflows that enforce quality beyond simple pass/fail. See `TEST_INFRASTRUCTURE.md` at the repo root for the full operator's guide.
+The test suite is gated by four CI workflows that enforce quality beyond simple pass/fail. See `TEST_INFRASTRUCTURE.md` at the repo root for the full operator's guide.
+
+### Redactor image
+
+`.github/workflows/presidio-service.yml` builds the redactor image and tests it on every PR that changes `presidio-service/`. It does not publish the image.
 
 ### Coverage gate
 
@@ -438,7 +442,7 @@ HTTP-level tests for the chat endpoint and Pydantic model validation.
 | Session token validation | 5 | Forged session_id → 403, tampered signature → 403, valid signed token → 200, first message mints signed token, feedback rejects forged token |
 | Serialization drift | 3 | New service card fields survive Pydantic serialization, quick reply href survives serialization, full response preserves new fields through HTTP |
 
-### `test_pii_redactor.py` — 34 tests
+### `test_pii_redactor.py` — 39 tests
 
 Validates PII detection and redaction across eight PII types plus bot response redaction.
 

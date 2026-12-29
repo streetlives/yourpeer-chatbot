@@ -136,6 +136,25 @@ export async function sendLocationFeedback(
   }).catch(() => {});
 }
 
+export interface HandoffData {
+  session_id: string;
+  consent: true;
+  contact: string;
+  name: string;
+  share_background: boolean;
+}
+
+/** Ask a peer navigator to make contact. Throws unless the request was saved. */
+export async function requestHandoff(data: HandoffData): Promise<void> {
+  const res = await fetch("/api/chat/handoff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+    signal: timeoutSignal(ADMIN_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+}
+
 // ---------------------------------------------------------------------------
 // Admin API
 // ---------------------------------------------------------------------------

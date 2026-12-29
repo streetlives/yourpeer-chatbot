@@ -7,7 +7,7 @@ unit-tested in isolation (see ``tests/unit/test_chatbot_extracted_helpers.py``).
 
 import logging
 
-from app.privacy.pii_redactor import redact_pii
+from app.privacy.redaction_service import redact
 from app.services.session_store import save_session_slots
 from app.services.slot_extraction_regex import NEAR_ME_SENTINEL, extract_slots
 from app.services import slot_extraction
@@ -41,7 +41,7 @@ _SKIP_UNIFIED_ACTIONS = frozenset({
 })
 
 
-def _redact_with_safety_warning(message: str) -> tuple[str, str, list]:
+def _redact_with_safety_warning(message: str, urgent: bool = False) -> tuple[str, str, list]:
     """Redact PII and compute a user-facing safety warning if applicable.
 
     Returns (redacted_message, warning_prefix, pii_detections). The warning
@@ -49,7 +49,7 @@ def _redact_with_safety_warning(message: str) -> tuple[str, str, list]:
     category-appropriate reminder that the bot has scrubbed the PII.
     The caller prepends it to whatever response the handler returns.
     """
-    redacted_message, pii_detections = redact_pii(message)
+    redacted_message, pii_detections = redact(message, urgent=urgent)
     warning_prefix = ""
     if pii_detections:
         detected = {d.pii_type for d in pii_detections}

@@ -10,13 +10,15 @@ The confirmation echo ("I'll search for food in Brooklyn") also runs through the
 
 ## Design Principles
 
-**Regex-only, no heavy dependencies.** The redactor uses compiled regular expressions with no external libraries (no spaCy, no Presidio). This keeps the deploy simple and fast (<1ms per message).
+**Built-in rules, no heavy dependencies.** `pii_redactor.py` uses compiled regular expressions with no external libraries (no spaCy, no Presidio). This keeps the deploy simple and fast (<1ms per message). A separate container can add Presidio: see "Redactor Container" below.
 
 **Precision over recall.** Each pattern is tuned to minimize false positives. In a chatbot where most messages are short service requests like "I need food in Brooklyn", a false positive is more disruptive than a missed detection — redacting "Brooklyn" as a name or "17" as part of a phone number would break the conversation. Where a pattern has ambiguity, we err on the side of not redacting.
 
 **Overlap resolution.** Detections are checked against all prior matches before being added. If a span was already matched (e.g. a 9-digit number as SSN), it won't also be matched as a phone number. SSN is checked before phone because SSNs are a strict subset of the phone digit range.
 
-**Detection order.** Patterns run in a fixed order — SSN, email, credit card, phone, URL, DOB, address, name, gender identity — with each stage skipping spans already claimed by earlier stages. This prevents double-counting and ensures the most specific match wins. Credit card runs before phone because 16-digit CC numbers would otherwise partially match as 10-digit phone numbers.
+**Identity is never masked.** Gender, trans or non-binary identity, sexual orientation, race and ethnicity stay readable for the AI, in saved chats and in the admin console. They decide which services a person can use.
+
+**Detection order.** Patterns run in a fixed order — SSN, email, credit card, IP address, phone, account and ID numbers, URL, DOB, address, name — with each stage skipping spans already claimed by earlier stages. This prevents double-counting and ensures the most specific match wins. Credit card runs before phone because 16-digit CC numbers would otherwise partially match as 10-digit phone numbers.
 
 ## Categories
 
@@ -28,7 +30,9 @@ The confirmation echo ("I'll search for food in Brooklyn") also runs through the
 | Date of birth | `[DOB]` | `Born 01/15/1990` | `Born [DOB]` |
 | Street address | `[ADDRESS]` | `I live at 123 Main Street Apt 4B` | `I live at [ADDRESS]` |
 | Name | `[NAME]` | `My name is Sarah` | `My name is [NAME]` |
-| Gender identity | `[GENDER]` | `I'm a trans man` | `[GENDER]` |
+| IP address | `[IP_ADDRESS]` | `my IP is 192.168.10.24` | `my IP is [IP_ADDRESS]` |
+| Government or benefits ID | `[ID_NUMBER]` | `my passport is C12345678` | `my passport is [ID_NUMBER]` |
+| Bank or card account | `[ACCOUNT]` | `bank account 12345678` | `bank account [ACCOUNT]` |
 | Credit card | `[CREDIT_CARD]` | `4111 1111 1111 1111` | `[CREDIT_CARD]` |
 | URL | `[URL]` | `facebook.com/john.smith` | `[URL]` |
 
@@ -125,6 +129,8 @@ All four patterns optionally capture a trailing apartment/unit identifier (`Apt 
 
 **Tradeoff — manually maintained blocklist.** The `I'm` and bare-prefix patterns use a shared blocklist of ~60 words to prevent false positives on NYC boroughs, neighborhoods, service keywords, common adjectives, and prepositions. The blocklist must be updated when new neighborhoods or keywords are added.
 
+**Identity words are in the blocklist.** "I'm Black" and "I'm Dominican" are not names.
+
 **Gap — single-word names only for `I'm` pattern.** "I'm Sarah Johnson" will only capture "Sarah", not "Sarah Johnson". The intro and sign-off patterns capture up to two words.
 
 ## Where Redaction Runs
@@ -184,7 +190,32 @@ Some session slot values are sensitive enough to exclude from audit log serializ
 
 The `_` prefix convention is enforced by audit log serialization — fields starting with `_` are automatically excluded when session state is written to audit events. This ensures these values influence search behavior without being persisted in reviewable logs.
 
-**Note:** Gender identity *terms* in the raw user message (e.g., "I'm a trans man") ARE redacted from transcripts by the PII redactor (replaced with `[GENDER]`). The `_gender` slot stores the extracted value (`"male"`) separately — it's the extracted value that uses the `_` prefix convention, not the raw text.
+**Note:** Identity words in the message itself (e.g., "I'm a trans man") stay readable in transcripts.
+
+## Redactor Container
+
+`presidio-service/` runs Microsoft Presidio. It uses Presidio's own detectors, plus five custom ones for street addresses, birth dates, EBT cards, spaced driver license numbers and the last four digits of a Social Security number. A street address is masked unless it reads like a public place, and appointment dates stay readable. It returns separate text for the AI provider and for saved records, set in `presidio-service/redactor/policy.py`. Both mask the same details today. Compare the two in `shadow` before using `on`. The known gaps are listed in `presidio-service/README.md`. `REDACTOR_MODE` controls it:
+
+| Mode | What decides | Use it for |
+|---|---|---|
+| `off` (default) | Built-in rules | Today's behavior |
+| `shadow` | Built-in rules. Differences are checked in the background and logged as types and counts only | Comparing before the switch |
+| `on` | The container. Built-in rules are used only if it fails | After the comparison looks good |
+
+In `shadow` and `on`, message text is sent to the container at `REDACTOR_URL`. It has no login, so keep it on a private network.
+
+If the container fails or takes over 0.5 seconds in total, the chat continues with the built-in rules, the message and any comment are saved as "[message not saved: masking was unavailable]", and the container is not tried again for 30 seconds. Records are never revisited when the container recovers. Each message is masked once. The bot's reply is masked in the background before it is saved. Replies slower than 0.25 seconds are logged as a warning.
+
+Crisis phrases are checked before the container is called, so help is never delayed by it. The container then masks the saved copy in the background. Less obvious crisis messages are read by the AI, which needs masked text, so they can wait up to 0.5 seconds.
+
+## Other Saved Text
+
+- **Feedback:** comments and context are redacted in `audit_log.py` before they are stored.
+- **Slots and searches:** location and other values are redacted with the built-in rules in every mode. They are short extracted values, not messages.
+- **Query log:** exact coordinates and search radius are dropped. The named area is kept.
+- **Server logs:** classifier logs record the outcome, not the message text.
+
+Redaction is best effort. Bot answers and page copy must not say that chats are fully private or that no one can see them.
 
 ## Future Improvements
 

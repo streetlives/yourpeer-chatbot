@@ -20,7 +20,6 @@ from app.services.confirmation import (
     _get_geographically_nearby_boroughs,
 )
 from app.services.phrase_lists import _SERVICE_LABELS, _WELCOME_QUICK_REPLIES
-from app.services.responses import _ESCALATION_RESPONSE
 from app.services.session_store import save_session_slots
 from app.services.slot_extraction_regex import (
     NEAR_ME_SENTINEL,
@@ -36,7 +35,7 @@ from app.rag.query_executor import (
 )
 from app.utils.text_normalize import normalize_apostrophes
 
-from ..context import _USE_LLM, _empty_reply
+from ..context import _USE_LLM, _empty_reply, _escalation_reply
 from ..execution import _execute_and_respond
 from ..logging import _log_turn
 
@@ -555,10 +554,8 @@ def _handle_context_aware_confirm(ctx):
     if last_action == "emotional" and ctx.category == "confirm_yes":
         ctx.existing.pop("_last_action", None)
         save_session_slots(ctx.session_id, ctx.existing)
-        result = _empty_reply(
-            ctx.session_id,
-            _ESCALATION_RESPONSE,
-            ctx.existing,
+        result = _escalation_reply(
+            ctx.session_id, ctx.existing,
             quick_replies=[
                 {"label": "🔍 Search for services", "value": "Start over"},
             ],
@@ -592,8 +589,8 @@ def _handle_context_aware_confirm(ctx):
     if last_action == "confused" and ctx.category == "confirm_yes":
         ctx.existing.pop("_last_action", None)
         save_session_slots(ctx.session_id, ctx.existing)
-        result = _empty_reply(
-            ctx.session_id, _ESCALATION_RESPONSE, ctx.existing,
+        result = _escalation_reply(
+            ctx.session_id, ctx.existing,
             quick_replies=[
                 {"label": "🔍 New search", "value": "Start over"},
                 {"label": "👤 Talk to a person", "value": "Connect with person"},
@@ -606,8 +603,8 @@ def _handle_context_aware_confirm(ctx):
     if last_action == "frustration" and ctx.category == "confirm_yes":
         ctx.existing.pop("_last_action", None)
         save_session_slots(ctx.session_id, ctx.existing)
-        result = _empty_reply(
-            ctx.session_id, _ESCALATION_RESPONSE, ctx.existing,
+        result = _escalation_reply(
+            ctx.session_id, ctx.existing,
             quick_replies=[
                 {"label": "🔍 New search", "value": "Start over"},
                 {"label": "👤 Talk to a person", "value": "Connect with person"},

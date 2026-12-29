@@ -39,7 +39,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "YourPeer — Find Services",
   description:
-    "Find shelter, food, and other services in NYC. Your conversation is private.",
+    "Find shelter, food, and other services in NYC. You don't need to give your name.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

@@ -821,7 +821,7 @@ def _classify_post_results_llm(message: str) -> Optional[str]:
 
         _VALID = {"refine", "new_request", "about_results", "other"}
         if raw in _VALID:
-            logger.info(f"Post-results LLM classified '{message[:50]}' as '{raw}'")
+            logger.info(f"Post-results LLM classified message as '{raw}'")
             return raw
 
         logger.warning(f"Post-results LLM returned unexpected: '{raw}'")
@@ -949,14 +949,14 @@ def _extract_keywords_llm(
 
         if result:
             logger.info(
-                f"LLM keyword extraction: phrase='{raw_phrase[:50]}' "
+                f"LLM keyword extraction: "
                 f"taxonomies={result.get('taxonomies', [])} "
-                f"keywords={result.get('keywords', [])} "
+                f"keyword_count={len(result.get('keywords', []))} "
                 f"latency={latency}ms"
             )
             return result
 
-        logger.info(f"LLM keyword extraction returned empty for '{raw_phrase[:50]}'")
+        logger.info("LLM keyword extraction returned empty")
         return None
 
     except Exception as e:

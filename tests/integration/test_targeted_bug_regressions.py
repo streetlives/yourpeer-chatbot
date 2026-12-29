@@ -196,8 +196,10 @@ class TestBug11DoubleCrisisCall:
              patch("app.services.chatbot.execution.query_services", return_value=MOCK_QUERY_RESULTS):
             from app.services.chatbot import generate_reply
             generate_reply("I need food in Brooklyn", session_id=fresh_session)
-            assert mock_dc.call_count == 1, \
-                f"detect_crisis called {mock_dc.call_count} times, expected 1"
+            # The first check only matches phrases; the bug was paying for the LLM check twice.
+            llm_checks = [c for c in mock_dc.call_args_list if not c.kwargs.get("skip_llm")]
+            assert len(llm_checks) == 1, \
+                f"LLM crisis check ran {len(llm_checks)} times, expected 1"
 
     def test_crisis_message_calls_detect_crisis_once(self, fresh_session):
         """Even for crisis messages, detect_crisis should only be called once."""

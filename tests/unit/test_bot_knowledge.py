@@ -214,7 +214,8 @@ class TestUntestedTopics:
     def test_privacy_visibility_topic(self):
         answer = answer_question("Who can see my conversation?")
         assert answer is not None
-        assert "no one" in answer.lower() or "no one else" in answer.lower()
+        assert "staff can review" in answer.lower()
+        assert "no one" not in answer.lower()
 
 
 # =====================================================================
@@ -354,7 +355,9 @@ class TestBotKnowledgeFreshness:
             "dob": "date of birth",
             "credit_card": "credit card",
             "url": "url",
-            "gender": "gender",
+            "ip_address": "ip address",
+            "id_number": "id number",
+            "account": "account",
         }
         missing_from_mapping = set(_PLACEHOLDERS.keys()) - set(friendly)
         assert not missing_from_mapping, (

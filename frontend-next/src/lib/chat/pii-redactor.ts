@@ -88,7 +88,9 @@ export type PIIType =
   | "dob"
   | "address"
   | "name"
-  | "gender";
+  | "ip_address"
+  | "id_number"
+  | "account";
 
 export interface Detection {
   type: PIIType;
@@ -112,7 +114,9 @@ const PLACEHOLDERS: Record<PIIType, string> = {
   dob: "[DOB]",
   address: "[ADDRESS]",
   name: "[NAME]",
-  gender: "[GENDER]",
+  ip_address: "[IP_ADDRESS]",
+  id_number: "[ID_NUMBER]",
+  account: "[ACCOUNT]",
 };
 
 // ---------------------------------------------------------------------------
@@ -248,28 +252,30 @@ const NAME_BLOCKLIST = new Set<string>([
 ]);
 
 // ---------------------------------------------------------------------------
-// 8. Gender identity — sensitive for this population
+// 8. IP addresses, government IDs and account numbers
 // ---------------------------------------------------------------------------
-// Outing someone or storing their gender disclosure could be harmful —
-// shelter mismatches, family discovery, cultural risk. We redact
-// self-identifying phrases in stored transcripts. The displayed
-// message in the chat UI still reads as the user typed it (the bot
-// also sees the original on online sends), so this only affects what
-// goes to disk via the offline queue.
-//
-// Only matches identity DECLARATIONS, not incidental references — "I'm
-// a trans woman" matches; "the man at the counter" does not.
-const GENDER_IDENTITY_RE = new RegExp(
-  "\\b(?:" +
-    // Lead-in: "I'm", "I am", "as", optional "a"
-    "(?:i['’]?m|i am|as)\\s+(?:a\\s+)?" +
-    // Identity terms
-    "(?:trans\\s*(?:woman|man|gender|masculine|feminine)|" +
-    "non[\\- ]?binary|enby|genderqueer|gender[\\- ]?fluid|agender|" +
-    "lgbtq\\+?|lgbt|queer|gay|lesbian|bisexual|" +
-    "mtf|ftm)" +
-    ")\\b",
-  "gi",
+// Gender, orientation, race and ethnicity are deliberately not masked: they
+// decide which services someone can use.
+const OCTET = "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)";
+const IP_RE = new RegExp(`(?<![\\d.])(?:${OCTET}\\.){3}${OCTET}(?!\\.?\\d)`, "g");
+
+/** A cue word, a short gap, then 6 or more digits (5 would match ZIP codes). */
+function numberAfter(cues: string, prefix = "", other = "(?!)"): RegExp {
+  return new RegExp(
+    `\\b(?:${cues})\\b[^\\d\\n]{0,25}?(?<![\\w-])(${other}|${prefix}\\d(?:[ -]?\\d){5,18}[a-z]?)(?![\\w-]*\\w)`,
+    "gi",
+  );
+}
+
+const ID_RE = numberAfter(
+  "passport|pasaporte|licen[sc]e|licencia|state id|idnyc|id|identificaci[oó]n" +
+    "|medicaid|medicare|snap|cin|case|caso|benefits?|green card|alien number|a-number" +
+    "|uscis|visa|itin|tax id",
+  "[a-z]{0,3}-?",
+  "[a-z]{2}\\d{5}[a-z]", // Medicaid ID
+);
+const ACCOUNT_RE = numberAfter(
+  "account|acct|routing|cuenta|(?<!food )bank|banco|debit|credit|card|tarjeta|ebt",
 );
 
 // ---------------------------------------------------------------------------
@@ -369,6 +375,11 @@ export function detectPII(text: string): Detection[] {
     });
   }
 
+  // IP address (before phone)
+  scan(IP_RE, text, claimed, (m) => {
+    pushDetection(detections, claimed, "ip_address", m.index, m.index + m[0].length);
+  });
+
   // 4. Phone — 10 or 11 digits after stripping separators
   scan(PHONE_RE, text, claimed, (m) => {
     const digits = m[0].replace(/\D/g, "");
@@ -378,6 +389,17 @@ export function detectPII(text: string): Detection[] {
     }
     return;
   });
+
+  // Government IDs and account numbers, only after a cue word
+  const numbered: [PIIType, RegExp][] = [["account", ACCOUNT_RE], ["id_number", ID_RE]];
+  for (const [type, re] of numbered) {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      const end = m.index + m[0].length;
+      const start = end - m[1].length;
+      if (!overlaps(start, end, claimed)) pushDetection(detections, claimed, type, start, end);
+    }
+  }
 
   // 4b. URL
   scan(URL_RE, text, claimed, (m) => {
@@ -441,14 +463,6 @@ export function detectPII(text: string): Detection[] {
     const capEnd = capStart + m[1].length;
     if (overlaps(capStart, capEnd, claimed)) return;
     pushDetection(detections, claimed, "name", capStart, capEnd);
-    return;
-  });
-
-  // 8. Gender identity — full-match redaction (the lead-in and the
-  // identity term together; redacting just the term would leave a
-  // dangling "I'm a" that's still informative).
-  scan(GENDER_IDENTITY_RE, text, claimed, (m) => {
-    pushDetection(detections, claimed, "gender", m.index, m.index + m[0].length);
     return;
   });
 

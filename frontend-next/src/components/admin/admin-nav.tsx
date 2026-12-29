@@ -16,7 +16,10 @@ import {
   Database,
   FlaskConical,
   Cpu,
+  HeartHandshake,
+  ShieldCheck,
 } from "lucide-react";
+import { useStaff } from "./admin-auth-guard";
 
 const NAV_ITEMS = [
   { href: "/admin/overview", label: "Overview", icon: LayoutDashboard },
@@ -26,14 +29,21 @@ const NAV_ITEMS = [
   { href: "/admin/queries", label: "Query Log", icon: Database },
   { href: "/admin/evals", label: "Evals", icon: FlaskConical },
   { href: "/admin/models", label: "Model Analysis", icon: Cpu },
+  { href: "/admin/staff-access", label: "Staff Access", icon: ShieldCheck },
 ];
+const HANDOFFS = { href: "/admin/handoffs", label: "Handoffs", icon: HeartHandshake };
 
 export function AdminNav() {
   const pathname = usePathname();
+  const staff = useStaff();
+  const items = [
+    ...(staff.role === "admin" ? NAV_ITEMS : []),
+    ...(staff.handoffs_enabled ? [HANDOFFS] : []),
+  ];
 
   return (
     <nav className="flex gap-1 border-b border-neutral-200 dark:border-neutral-800 mb-6">
-      {NAV_ITEMS.map((item) => {
+      {items.map((item) => {
         const isActive = pathname === item.href;
         return (
           <Link
