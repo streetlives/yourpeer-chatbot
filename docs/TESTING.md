@@ -75,7 +75,11 @@ Without `ANTHROPIC_API_KEY`, the 5 live LLM tests are automatically skipped.
 
 ## Test Quality Infrastructure
 
-The test suite is gated by three CI workflows that enforce quality beyond simple pass/fail. See `TEST_INFRASTRUCTURE.md` at the repo root for the full operator's guide.
+The test suite is gated by four CI workflows that enforce quality beyond simple pass/fail. See `TEST_INFRASTRUCTURE.md` at the repo root for the full operator's guide.
+
+### Redactor image
+
+`.github/workflows/presidio-service.yml` builds the redactor image and tests it on every PR that changes `presidio-service/`. It does not publish the image.
 
 ### Coverage gate
 

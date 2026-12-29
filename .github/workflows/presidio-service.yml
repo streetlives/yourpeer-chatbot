@@ -1,0 +1,68 @@
+name: Presidio service
+
+# Builds the redactor image and tests that exact image, then checks it while it
+# runs with the restrictions in compose.yaml. The image isn't published anywhere.
+#
+# Local usage: see presidio-service/README.md
+
+on:
+  pull_request:
+    paths:
+      - 'presidio-service/**'
+      - '.github/workflows/presidio-service.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'presidio-service/**'
+      - '.github/workflows/presidio-service.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: presidio-service-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build and test image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: presidio-service
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build image
+        run: docker compose build
+
+      - name: Run tests inside the image
+        run: |
+          docker run --rm --user root -v "$PWD/tests:/srv/tests:ro" yourpeer-redactor:local \
+            sh -c "pip install -q pytest httpx && python -m pytest tests -q -p no:cacheprovider"
+
+      - name: Start the service
+        run: docker compose up -d --wait
+
+      - name: Check the running service
+        run: |
+          pip install -q httpx
+          python tests/report.py --url http://localhost:8080
+
+      - name: Check that logs hold no message text
+        run: |
+          docker compose logs redactor > "$RUNNER_TEMP/redactor.log"
+          grep -q "redacted" "$RUNNER_TEMP/redactor.log"
+          python - "$RUNNER_TEMP/redactor.log" <<'PY'
+          import json, sys
+          log = open(sys.argv[1], encoding="utf-8").read()
+          cases = json.load(open("tests/cases.json", encoding="utf-8"))
+          found = [v for c in cases for v in c["mask"] if v in log]
+          sys.exit(f"Private details in the log: {found}" if found else 0)
+          PY
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --tail 50

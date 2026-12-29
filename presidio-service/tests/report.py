@@ -51,7 +51,8 @@ def main():
             print(f"{case['text']}\n  -> {redacted}\n  leaked={leaked} wrongly masked={lost}")
     print(f"{len(cases)} messages: masked {to_mask - leaks}/{to_mask} private details, "
           f"kept {to_keep - losses}/{to_keep} useful words")
+    return 1 if leaks or losses else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

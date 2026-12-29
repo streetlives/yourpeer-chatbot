@@ -37,4 +37,6 @@ python -m pytest tests                                  # the code
 python tests/report.py --url http://localhost:8080      # the running container
 ```
 
+GitHub builds the image and runs both on every pull request that changes this folder (`.github/workflows/presidio-service.yml`). It does not publish the image.
+
 All messages in `tests/cases.json` are made up. Never add real chats.
